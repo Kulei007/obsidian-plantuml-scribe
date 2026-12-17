@@ -267,7 +267,7 @@ export function classifyPlantUml(code: string): PlantUmlKind {
       bestScore = score;
     }
   }
-  return best;
+  return bestScore > 0 ? best : "unknown";
 }
 
 /** Best-matching template for the current document content. */

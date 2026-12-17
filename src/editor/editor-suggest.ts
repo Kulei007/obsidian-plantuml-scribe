@@ -8,8 +8,9 @@ import {
 } from "obsidian";
 import {
   DIAGRAM_TEMPLATES,
+  classifyPlantUml,
 } from "../templates";
-import { extractSymbols, PlantUmlSymbol } from "../analysis/symbols";
+import { extractSymbols } from "../analysis/symbols";
 import {
   DIRECTIVES,
   KEYWORDS,
@@ -17,6 +18,7 @@ import {
   SKINPARAM_KEYS,
   SKINPARAM_VALUES,
   STDLIB_INCLUDES,
+  keywordsForKind,
 } from "../analysis/plantuml-catalog";
 import { findThemes } from "../analysis/plantuml-themes";
 import { isSupportedStdlib, stdlibTargetLib } from "../stdlib/data";
@@ -287,11 +289,10 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       });
     }
 
-    const symbols = this.getFenceSymbols(
-      context.editor,
-      context.file,
-      context.start.line,
-    );
+    const fenceCode =
+      this.getFenceCode(context.editor, context.file, context.start.line) ?? "";
+    const kind = classifyPlantUml(fenceCode);
+    const symbols = fenceCode ? extractSymbols(fenceCode) : [];
     const keywordNames = new Set([...KEYWORDS, ...DIRECTIVES]);
     const seen = new Set<string>();
 
@@ -324,7 +325,7 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
         });
       });
     } else {
-      KEYWORDS.forEach((keyword, index) => {
+      keywordsForKind(kind).forEach((keyword, index) => {
         candidates.push({
           label: keyword,
           detail: keywordDetail(keyword),
@@ -512,18 +513,18 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     );
   }
 
-  private getFenceSymbols(
+  private getFenceCode(
     editor: Editor,
     file: TFile | null,
     line: number,
-  ): PlantUmlSymbol[] {
+  ): string | null {
     const fence = this.findEnclosingFence(editor, file, line);
-    if (!fence) return [];
+    if (!fence) return null;
 
     const lines: string[] = [];
     for (let i = fence.contentStartLine; i <= fence.contentEndLine; i++) {
       lines.push(stripQuotePrefix(editor.getLine(i), fence.quoteDepth).rest);
     }
-    return extractSymbols(lines.join("\n"));
+    return lines.join("\n");
   }
 }

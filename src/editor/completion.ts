@@ -16,6 +16,7 @@ import {
   SPECIAL_KEYWORDS,
   STDLIB_INCLUDES,
   isColorSkinparam,
+  keywordsForKind,
 } from "../analysis/plantuml-catalog";
 import { findThemes } from "../analysis/plantuml-themes";
 import {
@@ -25,6 +26,7 @@ import {
 import { extractSymbols, PlantUmlSymbol, SymbolKind } from "../analysis/symbols";
 import {
   DIAGRAM_TEMPLATES,
+  classifyPlantUml,
   type DiagramTemplate,
 } from "../templates";
 import {
@@ -306,11 +308,13 @@ export function floatingCodeItems(
   for (let i = fence.contentStartLine; i <= fence.contentEndLine; i++) {
     lines.push(stripQuotePrefix(doc.line(i + 1).text, fence.quoteDepth).rest);
   }
+  const fenceCode = lines.join("\n");
+  const kind = classifyPlantUml(fenceCode);
 
   const items: FloatingMenuItem[] = [];
   const keywordNames = new Set([...KEYWORDS, ...DIRECTIVES]);
   const seen = new Set<string>();
-  for (const symbol of extractSymbols(lines.join("\n"))) {
+  for (const symbol of extractSymbols(fenceCode)) {
     if (symbol.kind === "member") continue;
     if (seen.has(symbol.name) || keywordNames.has(symbol.name)) continue;
     seen.add(symbol.name);
@@ -325,7 +329,9 @@ export function floatingCodeItems(
     });
   }
 
-  KEYWORDS.forEach((keyword) => items.push(keywordMenuItem(keyword, app)));
+  keywordsForKind(kind).forEach((keyword) =>
+    items.push(keywordMenuItem(keyword, app)),
+  );
   DIRECTIVES.forEach((directive) => items.push(directiveMenuItem(directive, app)));
   ARROWS.forEach((arrow) => {
     items.push({ label: arrow, insert: arrow, detail: arrowDetail(arrow) });
@@ -398,8 +404,8 @@ function specialCompletionOption(
   }
 }
 
-function keywordOptions(app?: App): Completion[] {
-  return KEYWORDS.flatMap((keyword) => {
+function keywordOptions(app: App | undefined, kind: string): Completion[] {
+  return keywordsForKind(kind).flatMap((keyword) => {
     if (SPECIAL_KEYWORDS.has(keyword)) {
       const option = specialCompletionOption(keyword, app);
       return option ? [option] : [];
@@ -614,8 +620,9 @@ export function completePlantUml(
     };
   }
 
+  const kind = classifyPlantUml(context.state.doc.toString());
   const options = [
-    ...keywordOptions(app),
+    ...keywordOptions(app, kind),
     ...arrowOptions(),
     ...symbolOptions(symbols),
     ...(atLineStart ? templateOptions() : []),

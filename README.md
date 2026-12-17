@@ -27,7 +27,10 @@ engine bundled into the plugin — fully local, offline, no Java or server.
 - **Completion and hover** — diagram templates, keywords, arrows, preprocessor
   directives, `skinparam` keys/values, `!theme` names (43 themes) and symbols
   parsed from the current diagram (participants, actors, classes, states,
-  nodes, components, use-cases, objects, macros …). Hover a symbol to see where
+  nodes, components, use-cases, objects, macros …). Keyword candidates are
+  filtered by the current diagram type (e.g. `participant`/`alt` only in
+  sequence diagrams, `start`/`fork` only in activity diagrams; the full list
+  is offered while the type is not yet known). Hover a symbol to see where
   it is defined. Press `Tab`, `Enter`, `Space` or `:` inside PlantUML code
   (notes or `.puml`) to open completion. Every completion window uses the same
   single-row popup: inserted text on the left, friendly name right-aligned,
