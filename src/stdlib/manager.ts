@@ -35,6 +35,7 @@ const FETCH_TIMEOUT_MS = 12000;
  */
 export class StdlibManager {
   private readonly pending = new Map<string, Promise<StdlibLoadOutcome>>();
+  private readonly cachePending = new Map<string, Promise<boolean>>();
   private readonly failedAt = new Map<string, number>();
   private readonly errors = new Map<string, string>();
 
@@ -51,6 +52,28 @@ export class StdlibManager {
   cachePath(lib: string): string {
     const dir = normalizePath(this.options.getPluginDir());
     return normalizePath(`${dir}/lib/${lib}.json`);
+  }
+
+  /**
+   * Loads previously cached stdlib data from the plugin `lib/` folder without
+   * touching the network. Returns false when no valid cache file exists.
+   */
+  loadCached(lib: string): Promise<boolean> {
+    if (isStdlibRegistered(lib)) return Promise.resolve(true);
+    const running = this.cachePending.get(lib);
+    if (running) return running;
+    const task = this.readCache(lib)
+      .then((cached) => {
+        if (!cached) return false;
+        registerStdlibData(lib, cached);
+        this.errors.delete(lib);
+        return true;
+      })
+      .finally(() => {
+        this.cachePending.delete(lib);
+      });
+    this.cachePending.set(lib, task);
+    return task;
   }
 
   /** Loads cached data or downloads it (shared by concurrent callers). */

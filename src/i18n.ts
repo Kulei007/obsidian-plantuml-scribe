@@ -157,7 +157,7 @@ const EN = {
   "settings.stdlib.name": "C4 standard library",
   "settings.stdlib.statusLoaded": "Status: loaded and available.",
   "settings.stdlib.statusMissing":
-    "Status: not downloaded yet. It downloads automatically the first time a diagram uses !include <C4/...>.",
+    "Status: not downloaded yet (cache path: {path}). It downloads automatically the first time a diagram uses !include <C4/...>.",
   "settings.stdlib.statusError": "Status: last download failed: {message}",
   "settings.stdlib.download": "Download / update",
   "settings.stdlib.sourceName": "Standard library data source URL",
@@ -321,7 +321,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "settings.stdlib.name": "C4 标准库",
   "settings.stdlib.statusLoaded": "状态：已加载，可用。",
   "settings.stdlib.statusMissing":
-    "状态：尚未下载。首次在图中使用 !include <C4/...> 时自动下载。",
+    "状态：尚未下载（缓存位置：{path}）。首次在图中使用 !include <C4/...> 时自动下载。",
   "settings.stdlib.statusError": "状态：上次下载失败：{message}",
   "settings.stdlib.download": "下载 / 更新",
   "settings.stdlib.sourceName": "标准库数据源 URL",

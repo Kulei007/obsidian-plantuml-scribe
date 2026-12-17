@@ -56,7 +56,9 @@ export class PlantUmlScribeSettingTab extends PluginSettingTab {
     if (error) {
       return t("settings.stdlib.statusError", { message: error });
     }
-    return t("settings.stdlib.statusMissing");
+    return t("settings.stdlib.statusMissing", {
+      path: this.plugin.stdlibCachePath(),
+    });
   }
 
   /**
@@ -64,6 +66,13 @@ export class PlantUmlScribeSettingTab extends PluginSettingTab {
    * in the app's settings search.
    */
   getSettingDefinitions(): SettingDefinitionItem[] {
+    if (!this.plugin.isStdlibLoaded()) {
+      // A cache file may already exist on disk (e.g. placed manually or from
+      // a previous session): pick it up and refresh the status once loaded.
+      void this.plugin.loadCachedStdlib().then((loaded) => {
+        if (loaded) this.update();
+      });
+    }
     const templateOptions: Record<string, string> = {};
     for (const template of DIAGRAM_TEMPLATES) {
       templateOptions[template.id] =

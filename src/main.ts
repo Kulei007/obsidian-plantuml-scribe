@@ -128,6 +128,7 @@ export default class PlantUmlScribePlugin extends Plugin {
       },
     });
     this.installStdlibLoader();
+    void this.loadCachedStdlib();
 
     this.registerView(VIEW_TYPE_PUML, (leaf) => new PumlView(leaf, this));
     if (this.settings.takeOverExtensions) {
@@ -308,6 +309,25 @@ export default class PlantUmlScribePlugin extends Plugin {
 
   stdlibError(lib = "c4"): string | null {
     return this.stdlibManager?.lastError(lib) ?? null;
+  }
+
+  /** Cache file location shown in the settings status. */
+  stdlibCachePath(lib = "c4"): string {
+    return (
+      this.stdlibManager?.cachePath(lib) ??
+      `${this.pluginDir()}/lib/${lib}.json`
+    );
+  }
+
+  /** Loads `<plugin>/lib/<lib>.json` into the engine globals (no network). */
+  async loadCachedStdlib(lib = "c4"): Promise<boolean> {
+    const manager = this.stdlibManager;
+    if (!manager) return false;
+    try {
+      return await manager.loadCached(lib);
+    } catch {
+      return false;
+    }
   }
 
   /** Manual "download / update" action from the settings tab. */
