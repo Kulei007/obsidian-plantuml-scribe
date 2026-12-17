@@ -1,0 +1,169 @@
+# PlantUML Scribe
+
+[中文说明](README.zh-CN.md)
+
+An Obsidian plugin that turns `.puml` / `.plantuml` / `.pu` files into a split
+editor with live preview, and adds rendering, highlighting, completion and
+diagnostics for `` ```plantuml `` / `` ```puml `` code blocks in Markdown
+notes. Rendering uses the official [`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core)
+engine bundled into the plugin — fully local, offline, no Java or server.
+
+## Features
+
+- **Split editor for `.puml` / `.plantuml` / `.pu`** — CodeMirror 6 editor with
+  line numbers, folding (chevron gutter after the line numbers, revealed on
+  hover), undo history and a live preview (250 ms debounce by default).
+- **Bundled PlantUML engine** — `@plantuml/core` (TeaVM build) + Graphviz
+  layout (`viz-global.js`) + 43 built-in `!theme` themes. No network needed;
+  the engine renders in the app process.
+- **Diagram type toolbar** — 15 PlantUML templates (sequence, class, use case,
+  activity, state, component, deployment, object, timing, mindmap, gantt, WBS,
+  JSON, YAML, Salt). Switching the type replaces the whole document after a
+  confirmation dialog; the current type is detected from the document.
+- **Markdown code blocks** — `` ```plantuml `` and `` ```puml `` fences are
+  rendered in reading view and Live Preview, highlighted inside the editor
+  (comments, directives, keywords, arrows, strings, stereotypes, colors,
+  Creole/HTML tags) and diagnosed inline.
+- **Completion and hover** — diagram templates, keywords, arrows, preprocessor
+  directives, `skinparam` keys/values, `!theme` names (43 themes) and symbols
+  parsed from the current diagram (participants, actors, classes, states,
+  nodes, components, use-cases, objects, macros …). Hover a symbol to see where
+  it is defined. Press `Tab`, `Enter`, `Space` or `:` inside PlantUML code
+  (notes or `.puml`) to open completion. Every completion window uses the same
+  single-row popup: inserted text on the left, friendly name right-aligned,
+  item type at the far right.
+- **Chained completion** — `note` → left of / right of / over / top of /
+  bottom of; `skinparam` → key → enumerated values or the color picker;
+  `!theme` → theme list; `!include` → common standard-library paths;
+  `!pragma` → pragma values. Snippets (`alt/else/end`, `if/then/endif`,
+  `participant … as …`, `!define` …) carry `${n:text}` placeholders that Tab
+  walks through in Markdown notes.
+- **Colors** — type `#` inside PlantUML code to open the swatch menu (quick
+  styles, full picker with HEX/rgba fields and opacity, or "Type # manually").
+  Inline swatches appear before `#RGB` / `#RRGGBB` / `#RRGGBBAA` literals and
+  replace them in place. The `Insert PlantUML color` command is also available.
+- **Diagnostics** — PlantUML reports syntax errors by rendering an error image;
+  the plugin extracts the offending line and message, underlining it in `.puml`
+  and Markdown fences. Static checks add: unknown `!theme`, missing `!include`
+  files, `@start`/`@end` pairing and empty diagrams.
+- **Export** — save the current diagram as SVG or 1x/2x/3x PNG, with or without
+  transparent background, through the native "Save as" dialog (falls back to
+  the vault).
+- **Embeds** — `![[diagram.puml]]` renders in Live Preview and reading view and
+  refreshes when the diagram file changes.
+- **Local `!include`** — `!include ./common.puml` and
+  `!theme mytheme from ./themes` resolve files inside the vault (relative to
+  the diagram). Files outside the vault are never read.
+- **C4 standard library** — `!include <C4/C4_Context>` (and the other C4
+  includes) works out of the box: the first use downloads the C4 data as pure
+  JSON (no code is executed) and caches it at
+  `<plugin folder>/lib/c4.json`; later renders work offline. Settings show the
+  load status, offer a manual Download/update button, and let you change the
+  data source URL.
+- **Localized settings** — the settings UI follows Obsidian's language
+  (English and Simplified Chinese).
+- **Commands**
+  - `Insert PlantUML diagram` — pick a type and insert a template block.
+  - `New PlantUML file` — create an `.puml` file next to the active note.
+  - `Change PlantUML diagram type at cursor`.
+  - `Insert PlantUML color` — pick a color and insert its hex value.
+
+## Notes on PlantUML features
+
+- **`!theme`** works offline with the 43 bundled themes.
+- **Local `!include`** works offline, inside the vault only (toggle in
+  settings). Nested includes are resolved relative to the including file.
+- **C4 standard library** — `!include <C4/C4_Context>`, `<C4/C4_Container>`,
+  `<C4/C4_Component>`, `<C4/C4_Dynamic>` and `<C4/C4_Deployment>` are supported.
+  The data is fetched on first use from the hosted `stdlib/c4.json` in this
+  repository (falling back to the jsDelivr mirror) and cached in the plugin
+  folder under `lib/c4.json`, so it works offline afterwards. Only pure JSON
+  data is downloaded — remote code is never executed. Other standard libraries
+  (`<archimate/...>`, `<kubernetes/...>`, …) are not available yet and show an
+  info hint.
+- **Diagram theme source** — `Follow Obsidian` passes a dark flag matching the
+  app appearance; `Diagram theme only` keeps the light palette so `!theme` /
+  `skinparam` decide all colors.
+
+## Installation
+
+### Manual
+
+1. Download or build `main.js`, `manifest.json` and `styles.css`.
+2. Copy them into `<vault>/.obsidian/plugins/plantuml-scribe/`.
+3. Enable **PlantUML Scribe** in **Settings → Community plugins**.
+
+### BRAT
+
+Add `Kulei007/obsidian-plantuml-scribe` in [BRAT](https://github.com/TfTHacker/obsidian42-brat).
+
+## Settings
+
+| Setting | Default | Description |
+|---|---|---|
+| Take over `.puml`, `.plantuml` and `.pu` files | On | Open these files in the split editor. Turn off if another plugin should own them. |
+| Preview debounce | 250 ms | Delay before the preview re-renders after typing. |
+| Default diagram type | Sequence | Used for new files and to preselect the insert dialog. |
+| Diagram theme source | Follow Obsidian | `Follow Obsidian` uses app dark/light; `Diagram theme only` renders without the dark flag. |
+| Highlight PlantUML blocks in Markdown | On | Toggles fence highlighting in notes. |
+| Complete PlantUML blocks in Markdown | On | Toggles fence completion in notes. |
+| Resolve local `!include` files from the vault | On | Lets `!include ./file.puml` read vault files relative to the diagram. |
+| C4 standard library | status + button | Shows whether C4 data is loaded; the button downloads or updates `lib/c4.json`. |
+| Standard library data source URL | this repo's `stdlib/c4.json` | Pure JSON source for the C4 data; the default falls back to the jsDelivr mirror automatically. |
+
+The settings UI follows Obsidian's interface language (English or Simplified
+Chinese) and switches automatically with the app language.
+
+## Coexistence with other PlantUML plugins
+
+Only one plugin should own the `.puml` / `.plantuml` / `.pu` extensions at a
+time. To hand them back, turn off **Take over .puml, .plantuml and .pu files**
+and reload the plugin. Embeds (`![[diagram.puml]]`) keep working regardless of
+the takeover setting.
+
+## Compatibility
+
+- Rendering uses the bundled `@plantuml/core` engine and Graphviz layout —
+  offline, no Java, no server.
+- The bundled engine adds about 4.9 MB to `main.js`; the plugin is desktop only
+  (`isDesktopOnly`).
+- No data leaves your vault. Local includes read only files inside the vault.
+
+## Development
+
+```bash
+npm install
+npm run dev        # watch build
+npm run build      # typecheck + production build (main.js) + bundle check
+npm run typecheck
+npm run review     # eslint (community rules) + preflight gates
+```
+
+Notes on the build: the engine is TeaVM-compiled code using labeled statements
+that esbuild's syntax/identifier minifiers break, so the production build only
+minifies whitespace (`minifySyntax` / `minifyIdentifiers` stay off).
+CodeMirror 6 packages remain runtime externals provided by Obsidian.
+
+## Acknowledgements
+
+- [PlantUML](https://plantuml.com/) and [`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core)
+  (MIT, © Arnaud Roques) — the diagram engine bundled into `main.js`.
+- [Viz.js](https://github.com/mdaines/viz-js) (MIT, © Michael Daines) —
+  Graphviz layout, bundled into `main.js` (contains Graphviz and Expat in
+  object code form).
+- [C4-PlantUML](https://github.com/plantuml-stdlib/C4-PlantUML) (MIT,
+  © Ricardo Niepel, kirchsth and contributors) — C4 standard library data
+  (`stdlib/c4.json`, v2.14.0), downloaded on demand as plain JSON data; it is
+  not bundled into `main.js`.
+- [TeaVM](https://github.com/konsoletyper/teavm) (Apache-2.0) — the
+  Java-to-JavaScript compiler used for the engine.
+- [CodeMirror 6](https://codemirror.net/) (MIT) — editor framework, provided by
+  Obsidian at runtime (not bundled).
+- [Obsidian Sample Plugin](https://github.com/obsidianmd/obsidian-sample-plugin)
+  (ISC, © Dynalist Inc.) — build scaffold this project started from.
+
+Full license texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## License
+
+[MIT](LICENSE)

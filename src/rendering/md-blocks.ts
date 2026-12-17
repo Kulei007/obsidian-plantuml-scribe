@@ -1,0 +1,74 @@
+import { MarkdownRenderChild, MarkdownPostProcessorContext } from "obsidian";
+import type PlantUmlScribePlugin from "../main";
+import { injectSvg } from "./svg-dom";
+import { t } from "../i18n";
+
+function showBlockError(
+  container: HTMLElement,
+  line: number | undefined,
+  message: string,
+): void {
+  container.empty();
+  const card = container.createDiv({ cls: "ps-error ps-block-error" });
+  card.createDiv({ cls: "ps-error-title", text: t("block.errorTitle") });
+  if (line !== undefined) {
+    card.createDiv({
+      cls: "ps-error-line",
+      text: t("preview.errorLine", { line }),
+    });
+  }
+  card.createDiv({ cls: "ps-error-message", text: message });
+}
+
+function createBlockHandler(plugin: PlantUmlScribePlugin) {
+  return (source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
+    el.addClass("ps-block");
+    const container = el.createDiv({ cls: "ps-block-content" });
+    const child = new MarkdownRenderChild(el);
+    ctx.addChild(child);
+    const sourcePath = ctx.sourcePath ?? "";
+
+    const render = async () => {
+      const code = source.trim();
+      if (!code) {
+        container.empty();
+        container.createDiv({ cls: "ps-block-empty", text: t("block.empty") });
+        return;
+      }
+      if (!container.querySelector("svg")) {
+        container.empty();
+        container.createDiv({ cls: "ps-block-loading", text: t("preview.loading") });
+      }
+      const result = await plugin.renderPlantUml(code, {
+        sourcePath,
+        coalesce: false,
+      });
+      if (!result.ok && result.kind === "stale") return;
+      if (!result.ok) {
+        showBlockError(container, result.line, result.message);
+        return;
+      }
+      const svg = injectSvg(container, result.svg);
+      if (!svg) {
+        showBlockError(container, undefined, "Invalid SVG from PlantUML engine.");
+      }
+    };
+
+    child.registerEvent(
+      plugin.app.workspace.on("css-change", () => {
+        void render();
+      }),
+    );
+    void render();
+  };
+}
+
+/**
+ * Renders ```plantuml / ```puml code blocks everywhere Markdown is rendered
+ * (reading view and Live Preview) with the bundled @plantuml/core engine.
+ */
+export function registerPlantUmlBlocks(plugin: PlantUmlScribePlugin): void {
+  const handler = createBlockHandler(plugin);
+  plugin.registerMarkdownCodeBlockProcessor("plantuml", handler);
+  plugin.registerMarkdownCodeBlockProcessor("puml", handler);
+}
