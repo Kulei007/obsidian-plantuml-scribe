@@ -81,6 +81,7 @@
 | 预览防抖 | 250ms | 停止输入后延迟多久重新渲染预览 |
 | 默认图类型 | 时序图（Sequence） | 新建文件与插入弹窗的默认选项 |
 | 图表主题来源 | 跟随 Obsidian | 「跟随 Obsidian」按应用明暗渲染；「仅图内主题」不传 dark 标志 |
+| 渲染对齐 | 左对齐 | Markdown 代码块与 `![[x.puml]]` 嵌入中渲染图的对齐方式（左对齐 / 居中 / 右对齐）；`.puml` 分栏预览始终自适应居中；修改后即时生效 |
 | Markdown 内高亮 | 开 | 控制笔记中 PlantUML 代码块高亮 |
 | Markdown 内补全 | 开 | 控制笔记中 PlantUML 代码块补全 |
 | 解析 vault 内的本地 `!include` 文件 | 开 | 允许 `!include ./file.puml` 按图文件目录读取 vault 内文件 |

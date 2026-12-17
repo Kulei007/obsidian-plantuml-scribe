@@ -49,7 +49,7 @@ export class PumlEmbed extends MarkdownRenderChild {
     const token = ++this.renderToken;
     this.containerEl.empty();
     const container = this.containerEl.createDiv({
-      cls: "ps-embed-content",
+      cls: `ps-embed-content ${this.plugin.alignmentClass()}`,
     });
 
     try {

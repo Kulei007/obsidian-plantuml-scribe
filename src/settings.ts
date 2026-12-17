@@ -11,6 +11,7 @@ export interface PlantUmlScribeSettings {
   mdHighlightingEnabled: boolean;
   mdCompletionEnabled: boolean;
   diagramThemeSource: "obsidian" | "diagram";
+  diagramAlignment: "left" | "center" | "right";
   enableVaultInclude: boolean;
   stdlibSourceUrl: string;
 }
@@ -22,6 +23,7 @@ export const DEFAULT_SETTINGS: PlantUmlScribeSettings = {
   mdHighlightingEnabled: true,
   mdCompletionEnabled: true,
   diagramThemeSource: "obsidian",
+  diagramAlignment: "left",
   enableVaultInclude: true,
   stdlibSourceUrl: DEFAULT_STDLIB_SOURCE_URL,
 };
@@ -109,6 +111,19 @@ export class PlantUmlScribeSettingTab extends PluginSettingTab {
               options: {
                 obsidian: t("settings.themeSource.obsidian"),
                 diagram: t("settings.themeSource.diagram"),
+              },
+            },
+          },
+          {
+            name: t("settings.alignment.name"),
+            desc: t("settings.alignment.desc"),
+            control: {
+              type: "dropdown",
+              key: "diagramAlignment",
+              options: {
+                left: t("settings.alignment.left"),
+                center: t("settings.alignment.center"),
+                right: t("settings.alignment.right"),
               },
             },
           },
@@ -215,6 +230,14 @@ export class PlantUmlScribeSettingTab extends PluginSettingTab {
         value === "diagram" ? "diagram" : "obsidian";
       await this.plugin.saveSettings();
       this.plugin.refreshPreviews();
+      return;
+    }
+
+    if (key === "diagramAlignment") {
+      this.plugin.settings.diagramAlignment =
+        value === "center" || value === "right" ? value : "left";
+      await this.plugin.saveSettings();
+      this.plugin.applyAlignmentToOpenContent();
       return;
     }
 

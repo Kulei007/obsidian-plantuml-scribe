@@ -105,6 +105,7 @@ Add `Kulei007/obsidian-plantuml-scribe` in [BRAT](https://github.com/TfTHacker/o
 | Preview debounce | 250 ms | Delay before the preview re-renders after typing. |
 | Default diagram type | Sequence | Used for new files and to preselect the insert dialog. |
 | Diagram theme source | Follow Obsidian | `Follow Obsidian` uses app dark/light; `Diagram theme only` renders without the dark flag. |
+| Diagram alignment | Left | Alignment of rendered diagrams inside Markdown code blocks and `![[x.puml]]` embeds (`Left` / `Center` / `Right`); the `.puml` split preview always fits and centers. Applies immediately. |
 | Highlight PlantUML blocks in Markdown | On | Toggles fence highlighting in notes. |
 | Complete PlantUML blocks in Markdown | On | Toggles fence completion in notes. |
 | Resolve local `!include` files from the vault | On | Lets `!include ./file.puml` read vault files relative to the diagram. |

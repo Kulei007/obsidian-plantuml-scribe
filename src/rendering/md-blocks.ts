@@ -23,7 +23,9 @@ function showBlockError(
 function createBlockHandler(plugin: PlantUmlScribePlugin) {
   return (source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
     el.addClass("ps-block");
-    const container = el.createDiv({ cls: "ps-block-content" });
+    const container = el.createDiv({
+      cls: `ps-block-content ${plugin.alignmentClass()}`,
+    });
     const child = new MarkdownRenderChild(el);
     ctx.addChild(child);
     const sourcePath = ctx.sourcePath ?? "";

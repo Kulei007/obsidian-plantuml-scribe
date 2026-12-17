@@ -236,6 +236,9 @@ export default class PlantUmlScribePlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const data = (await this.loadData()) as Partial<PlantUmlScribeSettings> | null;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data ?? {});
+    if (!["left", "center", "right"].includes(this.settings.diagramAlignment)) {
+      this.settings.diagramAlignment = "left";
+    }
   }
 
   async saveSettings(): Promise<void> {
@@ -352,6 +355,32 @@ export default class PlantUmlScribePlugin extends Plugin {
   /** Source path used for linters in Markdown notes (relative includes). */
   activeNotePath(): string {
     return this.app.workspace.getActiveFile()?.path ?? "";
+  }
+
+  /** CSS class applied to rendered blocks/embeds for the alignment setting. */
+  alignmentClass(): string {
+    return `ps-align-${this.settings.diagramAlignment}`;
+  }
+
+  /** Updates alignment classes on already rendered blocks and embeds. */
+  applyAlignmentToOpenContent(): void {
+    const selector = ".ps-block-content, .ps-embed-content";
+    const docs = new Set<Document>();
+    docs.add(activeDocument);
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      const doc = leaf.view?.containerEl?.ownerDocument;
+      if (doc) docs.add(doc);
+    });
+    for (const doc of docs) {
+      doc.querySelectorAll<HTMLElement>(selector).forEach((element) => {
+        element.classList.remove(
+          "ps-align-left",
+          "ps-align-center",
+          "ps-align-right",
+        );
+        element.classList.add(this.alignmentClass());
+      });
+    }
   }
 
   /**
@@ -577,7 +606,9 @@ export default class PlantUmlScribePlugin extends Plugin {
 
         embed.empty();
         embed.addClass("ps-embed");
-        const container = embed.createDiv({ cls: "ps-embed-content" });
+        const container = embed.createDiv({
+          cls: `ps-embed-content ${this.alignmentClass()}`,
+        });
 
         const file = this.app.metadataCache.getFirstLinkpathDest(
           linkpath,
