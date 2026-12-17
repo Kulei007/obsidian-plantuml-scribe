@@ -1,7 +1,7 @@
 {
   "id": "plantuml-scribe",
   "name": "PlantUML Scribe",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "minAppVersion": "1.13.0",
   "description": "Edit .puml files and PlantUML code blocks in Markdown with live preview, completion, highlighting and diagnostics.",
   "author": "Kulei007",
