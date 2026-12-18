@@ -36,7 +36,9 @@ engine bundled into the plugin — fully local, offline, no Java or server.
   nodes, components, use-cases, objects, macros …). Keyword candidates are
   filtered by the current diagram type (e.g. `participant`/`alt` only in
   sequence diagrams, `start`/`fork` only in activity diagrams; the full list
-  is offered while the type is not yet known). Sequence diagrams also offer
+  is offered while the type is not yet known). Typing arrow characters
+  (`-`, `->`, `-->`, `<--`, `..>`, `o->`, …) filters to matching arrows
+  instead of closing the popup. Sequence diagrams also offer
   the `== text ==` divider snippet, and pressing Enter after a block opener
   (`group`, `alt`, `{`, activity `if … then`, …) indents the next line while
   closing lines (`end`, `endif`, `}` …) outdent. Hover a symbol to see where
@@ -99,15 +101,24 @@ engine bundled into the plugin — fully local, offline, no Java or server.
 
 ## Installation
 
+### Community plugins
+
+1. Open Obsidian **Settings → Community plugins**.
+2. Turn off Restricted mode (if it is still on), then select **Browse**.
+3. Search for **PlantUML Scribe** and select **Install**.
+4. Select **Enable** once the installation finishes.
+
+> If the plugin is not yet listed in the directory, use BRAT or a manual install below; once listed, it can be installed and updated directly from the marketplace.
+
+### BRAT
+
+Add `Kulei007/obsidian-plantuml-scribe` in [BRAT](https://github.com/TfTHacker/obsidian42-brat).
+
 ### Manual
 
 1. Download or build `main.js`, `manifest.json` and `styles.css`.
 2. Copy them into `<vault>/.obsidian/plugins/plantuml-scribe/`.
 3. Enable **PlantUML Scribe** in **Settings → Community plugins**.
-
-### BRAT
-
-Add `Kulei007/obsidian-plantuml-scribe` in [BRAT](https://github.com/TfTHacker/obsidian42-brat).
 
 ## Settings
 

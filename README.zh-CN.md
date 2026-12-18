@@ -2,10 +2,11 @@
 
 [English](README.md)
 
-一个 Obsidian 插件：把 `.puml` / `.plantuml` / `.pu` 文件变成带实时分栏预览的编辑器，
-并为 Markdown 笔记中的 `` ```plantuml `` / `` ```puml `` 代码块提供渲染、高亮、补全与
-语法诊断。渲染使用官方 [`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core)
-引擎（已打包进插件），完全本地、离线，不需要 Java 或服务端。
+PlantUML Scribe 是一个 Obsidian 插件：为 `.puml` / `.plantuml` / `.pu` 文件提供带实时预览的
+分栏编辑器，并增强 Markdown 笔记中的 `` ```plantuml `` / `` ```puml `` 代码块——在编辑器内
+渲染图表，同时提供语法高亮、智能补全与语法诊断。图表由随插件打包的官方
+[`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core) 引擎在本地渲染，
+完全离线可用，无需 Java 或服务端。
 
 ## 功能
 
@@ -25,7 +26,8 @@
 - **补全与悬浮提示** —— 图类型模板、关键字、箭头、预处理指令、`skinparam` 键/值、
   `!theme` 主题名（43 个）以及从当前图解析出的符号（参与者、角色、类、状态、节点、
   组件、用例、对象、宏等）；补全关键词按当前图类型过滤（如时序图只提示 `participant`/`alt`
-  等，活动图只提示 `start`/`fork` 等；类型尚未确定时显示全部）；时序图提供 `== 文本 ==`
+  等，活动图只提示 `start`/`fork` 等；类型尚未确定时显示全部）；输入箭头字符（`-`、`->`、
+  `-->`、`<--`、`..>`、`o->` 等）会过滤为匹配的箭头候选而不是关闭浮窗；时序图提供 `== 文本 ==`
   分隔符片段；在块起始行（`group`、`alt`、`{`、活动图 `if … then` 等）回车会自动缩进下一行，
   在闭合行（`end`、`endif`、`}` 等）回车自动反缩进；悬浮符号可查看定义行。
   在 PlantUML 代码（笔记或 `.puml`）中按
@@ -70,16 +72,25 @@
 
 ## 安装
 
-### 手动安装
+### 社区插件市场
 
-1. 下载或构建 `main.js`、`manifest.json`、`styles.css`。
-2. 放入 `<Vault>/.obsidian/plugins/plantuml-scribe/`。
-3. 在「设置 → 第三方插件」中启用 **PlantUML Scribe**。
+1. 打开 Obsidian 的 **设置 → 第三方插件**。
+2. 关闭「安全模式」（如尚未关闭），点击 **浏览** 打开社区插件市场。
+3. 搜索 **PlantUML Scribe**，点击 **安装**。
+4. 安装完成后点击 **启用**。
+
+> 若在市场中暂时搜索不到，可通过下方的 BRAT 或手动方式安装；上架后即可在市场中直接安装与更新。
 
 ### BRAT 安装
 
 在 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 中添加仓库：
 `Kulei007/obsidian-plantuml-scribe`。
+
+### 手动安装
+
+1. 下载或构建 `main.js`、`manifest.json`、`styles.css`。
+2. 放入 `<Vault>/.obsidian/plugins/plantuml-scribe/`。
+3. 在「设置 → 第三方插件」中启用 **PlantUML Scribe**。
 
 ## 设置
 
