@@ -22,15 +22,24 @@ engine bundled into the plugin — fully local, offline, no Java or server.
   confirmation dialog; the current type is detected from the document.
 - **Markdown code blocks** — `` ```plantuml `` and `` ```puml `` fences are
   rendered in reading view and Live Preview, highlighted inside the editor
-  (comments, directives, keywords, arrows, strings, stereotypes, colors,
-  Creole/HTML tags) and diagnosed inline.
+  (comments, directives, keywords, arrows, dividers, strings, stereotypes,
+  colors, Creole/HTML tags) and diagnosed inline.
+- **Code block editing UI** — while the cursor is inside a PlantUML fence in a
+  Markdown editor, a `Code only` / `Live preview` segmented toggle floats at
+  the block's top-right corner (the mode is shared across blocks). In live
+  preview mode the diagram renders into a floating panel on the right with the
+  bundled engine and updates as you type (debounced), repositioning on scroll
+  and hiding when the block leaves the viewport.
 - **Completion and hover** — diagram templates, keywords, arrows, preprocessor
   directives, `skinparam` keys/values, `!theme` names (43 themes) and symbols
   parsed from the current diagram (participants, actors, classes, states,
   nodes, components, use-cases, objects, macros …). Keyword candidates are
   filtered by the current diagram type (e.g. `participant`/`alt` only in
   sequence diagrams, `start`/`fork` only in activity diagrams; the full list
-  is offered while the type is not yet known). Hover a symbol to see where
+  is offered while the type is not yet known). Sequence diagrams also offer
+  the `== text ==` divider snippet, and pressing Enter after a block opener
+  (`group`, `alt`, `{`, activity `if … then`, …) indents the next line while
+  closing lines (`end`, `endif`, `}` …) outdent. Hover a symbol to see where
   it is defined. Press `Tab`, `Enter`, `Space` or `:` inside PlantUML code
   (notes or `.puml`) to open completion. Every completion window uses the same
   single-row popup: inserted text on the left, friendly name right-aligned,

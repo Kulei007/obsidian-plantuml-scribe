@@ -43,6 +43,7 @@ import {
 import {
   getLastFocusedView,
   KEYWORD_SNIPPETS,
+  keywordSnippet,
   parseSnippetTemplate,
   setActiveSnippet,
   snippetPositions,
@@ -132,6 +133,22 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     if (trimmed.startsWith("'") || trimmed.startsWith("/'")) return null;
     if (!this.findEnclosingFence(editor, file, cursor.line)) return null;
 
+    // Typing `=` / `==` alone on a sequence line offers the divider snippet.
+    const dividerMatch = /^([ \t]*)(=+)$/.exec(before);
+    if (dividerMatch) {
+      if (this.getFenceKind(editor, file, cursor.line) !== "sequence") {
+        return null;
+      }
+      return {
+        start: {
+          line: cursor.line,
+          ch: cursor.ch - dividerMatch[2].length,
+        },
+        end: cursor,
+        query: dividerMatch[2],
+      };
+    }
+
     // Skip label/string areas where word completion is noise.
     if ((before.match(/"/g) ?? []).length % 2 === 1) return null;
 
@@ -193,6 +210,27 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
 
   override getSuggestions(context: EditorSuggestContext): PlantUmlSuggestion[] {
     const category = this.categoryFor(context);
+
+    if (/^=+$/.test(context.query)) {
+      const kind = this.getFenceKind(
+        context.editor,
+        context.file,
+        context.start.line,
+      );
+      if (kind === "sequence") {
+        return [
+          {
+            label: "==",
+            detail: t("completion.divider"),
+            snippet: "== ${1:Text} ==",
+            matchText: "==",
+            priority: 0,
+            order: 0,
+          },
+        ];
+      }
+      return [];
+    }
 
     if (category === "theme") {
       return findThemes(context.query).map((theme, index) => ({
@@ -329,7 +367,7 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
         candidates.push({
           label: keyword,
           detail: keywordDetail(keyword),
-          snippet: KEYWORD_SNIPPETS[keyword],
+          snippet: keywordSnippet(keyword, kind),
           matchText: keyword.toLowerCase(),
           priority: 50,
           order: index,
@@ -526,5 +564,13 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       lines.push(stripQuotePrefix(editor.getLine(i), fence.quoteDepth).rest);
     }
     return lines.join("\n");
+  }
+
+  private getFenceKind(
+    editor: Editor,
+    file: TFile | null,
+    line: number,
+  ): string {
+    return classifyPlantUml(this.getFenceCode(editor, file, line) ?? "");
   }
 }

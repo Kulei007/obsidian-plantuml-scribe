@@ -12,6 +12,7 @@ import type { App } from "obsidian";
 import { FloatingMenuItem, openFloatingMenu } from "./floating-menu";
 import { floatingCodeItems } from "./completion";
 import { handleSnippetTab } from "./snippets";
+import { nextLineIndent } from "./indent-rules";
 
 /**
  * Tab / Enter / Space / `:` completion triggers for PlantUML code.
@@ -74,11 +75,12 @@ export function createCodeCompletionKeys(
     return true;
   };
 
-  /** Newline that keeps the current line's leading whitespace. */
+  /** Newline that keeps indentation and follows block open/close rules. */
   const insertNewlineKeepingIndent = (view: EditorView): void => {
     const pos = view.state.selection.main.from;
     const line = view.state.doc.lineAt(pos);
-    const indent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
+    const before = line.text.slice(0, pos - line.from);
+    const indent = nextLineIndent(before);
     view.dispatch({
       changes: { from: pos, insert: `\n${indent}` },
       selection: { anchor: pos + 1 + indent.length },

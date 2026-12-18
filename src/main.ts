@@ -19,6 +19,7 @@ import {
   templateDocument,
 } from "./templates";
 import { mdPlantUmlSupport } from "./editor/md-plantuml";
+import { mdBlockEditorUi } from "./editor/md-block-ui";
 import { PlantUmlEditorSuggest } from "./editor/editor-suggest";
 import { mdColorKeymap } from "./editor/color-keymap";
 import { mdColorSwatches } from "./editor/color-swatches";
@@ -101,6 +102,8 @@ function dirnameVault(path: string): string {
 
 export default class PlantUmlScribePlugin extends Plugin {
   settings: PlantUmlScribeSettings = { ...DEFAULT_SETTINGS };
+  /** 仅代码 / 实时预览 mode for md PlantUML code block editing widgets. */
+  mdBlockMode: "code" | "preview" = "code";
   private extensionsRegistered = false;
   private embedRegistry: EmbedRegistryLike | null = null;
   private previousFileLoader: unknown = undefined;
@@ -139,6 +142,7 @@ export default class PlantUmlScribePlugin extends Plugin {
 
     // Markdown editor enhancements are scoped to plantuml / puml fences only.
     this.registerEditorExtension(mdPlantUmlSupport(() => this.settings, this));
+    this.registerEditorExtension(mdBlockEditorUi(this));
     this.registerEditorExtension(mdColorKeymap(this));
     this.registerEditorExtension(mdColorSwatches(this.app));
     this.registerEditorExtension(floatingMenuTypingFilter());

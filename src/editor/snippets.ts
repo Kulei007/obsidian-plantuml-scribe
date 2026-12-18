@@ -39,6 +39,21 @@ export const KEYWORD_SNIPPETS: Record<string, string> = {
   "!pragma": "!pragma ${1:layout} ${2:smetana}",
 };
 
+/**
+ * Snippet for a keyword, optionally specialized by diagram kind. `group`
+ * opens a brace block in activity diagrams but an `end`-closed block in
+ * sequence diagrams.
+ */
+export function keywordSnippet(
+  keyword: string,
+  kind?: string,
+): string | undefined {
+  if (keyword === "group" && kind === "activity") {
+    return "group ${1:Title} {\n  ${2::Action;}\n}";
+  }
+  return KEYWORD_SNIPPETS[keyword];
+}
+
 export interface ParsedSnippet {
   /** Template with placeholder defaults filled in. */
   text: string;

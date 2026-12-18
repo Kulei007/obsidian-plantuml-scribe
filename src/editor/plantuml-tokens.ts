@@ -20,6 +20,7 @@ export type TokenType =
   | "directive"
   | "keyword"
   | "arrow"
+  | "divider"
   | "stereotype"
   | "color"
   | "number"
@@ -38,6 +39,7 @@ export const TOKEN_CSS_CLASS: Record<TokenType, string> = {
   directive: "ps-directive",
   keyword: "ps-keyword",
   arrow: "ps-arrow",
+  divider: "ps-divider",
   stereotype: "ps-stereotype",
   color: "ps-color",
   number: "ps-number",
@@ -68,6 +70,7 @@ const MASTER_RE = new RegExp(
     `(?<color>#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-fA-F]))`,
     `(?<directive>!\\$?[A-Za-z_]\\w*|%[A-Za-z_]\\w*(?=\\())`,
     `(?<header>@(?:start|end)[A-Za-z]+)`,
+    `(?<divider>==[^=\\n]*==)`,
     `(?<arrow>${ARROW_PATTERN})`,
     `(?<keyword>(?<![\\w-])(?:${KEYWORD_PATTERN})(?![\\w-]))`,
     `(?<number>\\b\\d+(?:\\.\\d+)?\\b)`,
@@ -150,6 +153,7 @@ function tokenTypeOf(groups: Record<string, string | undefined>): TokenType | nu
   if (groups.color !== undefined) return "color";
   if (groups.directive !== undefined) return "directive";
   if (groups.header !== undefined) return "header";
+  if (groups.divider !== undefined) return "divider";
   if (groups.arrow !== undefined) return "arrow";
   if (groups.keyword !== undefined) return "keyword";
   if (groups.number !== undefined) return "number";

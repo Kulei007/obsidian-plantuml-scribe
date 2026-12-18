@@ -129,6 +129,12 @@ export const KEYWORD_INFO: Record<string, TermInfo> = {
   calendar: { zh: "甘特图：日历设置", en: "Gantt: calendar" },
   close: { zh: "甘特图：关闭某天", en: "Gantt: close a day" },
   lang: { zh: "设置语言", en: "Set language" },
+
+  // Timing
+  robust: { zh: "定时图：稳健状态（robust）", en: "Timing: robust state" },
+  concise: { zh: "定时图：紧凑状态（concise）", en: "Timing: concise state" },
+  clock: { zh: "定时图：时钟信号（clock）", en: "Timing: clock signal" },
+  binary: { zh: "定时图：二进制信号（binary）", en: "Timing: binary signal" },
 };
 
 export const KEYWORDS = Object.keys(KEYWORD_INFO);
@@ -265,6 +271,7 @@ const KEYWORDS_BY_KIND: Record<string, string[]> = {
     "kill",
     "label",
     "goto",
+    "group",
   ],
   state: ["state", "hide empty description"],
   object: ["object", "map"],
@@ -281,7 +288,7 @@ const KEYWORDS_BY_KIND: Record<string, string[]> = {
     "close",
     "lang",
   ],
-  timing: [],
+  timing: ["robust", "concise", "clock", "binary"],
   wbs: [],
   salt: [],
   json: [],

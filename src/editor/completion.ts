@@ -49,7 +49,11 @@ import {
   getCachedPumlFences,
   stripQuotePrefix,
 } from "./puml-fence";
-import { KEYWORD_SNIPPETS, snippetCompletionWithIndent } from "./snippets";
+import {
+  KEYWORD_SNIPPETS,
+  keywordSnippet,
+  snippetCompletionWithIndent,
+} from "./snippets";
 import { openColorMenu } from "./color-menu";
 
 const KIND_TO_COMPLETION: Record<SymbolKind, string> = {
@@ -243,7 +247,11 @@ export function insertPragmaMenu(view: EditorView, pos: number): void {
   insertTextAndOpen(view, pos, "!pragma ", pragmaItems());
 }
 
-function keywordMenuItem(keyword: string, app?: App): FloatingMenuItem {
+function keywordMenuItem(
+  keyword: string,
+  app?: App,
+  kind?: string,
+): FloatingMenuItem {
   const base: FloatingMenuItem = {
     label: keyword,
     insert: keyword,
@@ -255,10 +263,31 @@ function keywordMenuItem(keyword: string, app?: App): FloatingMenuItem {
     case "skinparam":
       return { ...base, run: (view, pos) => insertSkinparamMenu(view, pos, app) };
     default: {
-      const snippet = KEYWORD_SNIPPETS[keyword];
+      const snippet = keywordSnippet(keyword, kind);
       return snippet ? { ...base, snippet } : base;
     }
   }
+}
+
+const DIVIDER_SNIPPET = "== ${1:Text} ==";
+
+/** Sequence diagram divider (`== text ==`) as a floating-menu item. */
+export function dividerMenuItem(): FloatingMenuItem {
+  return {
+    label: "==",
+    insert: "==",
+    detail: t("completion.divider"),
+    snippet: DIVIDER_SNIPPET,
+  };
+}
+
+function dividerCompletion(): Completion {
+  const base: Completion = {
+    label: "==",
+    type: "keyword",
+    detail: t("completion.divider"),
+  };
+  return snippetCompletionWithIndent(DIVIDER_SNIPPET, base);
 }
 
 function directiveMenuItem(directive: string, app?: App): FloatingMenuItem {
@@ -330,8 +359,9 @@ export function floatingCodeItems(
   }
 
   keywordsForKind(kind).forEach((keyword) =>
-    items.push(keywordMenuItem(keyword, app)),
+    items.push(keywordMenuItem(keyword, app, kind)),
   );
+  if (kind === "sequence") items.push(dividerMenuItem());
   DIRECTIVES.forEach((directive) => items.push(directiveMenuItem(directive, app)));
   ARROWS.forEach((arrow) => {
     items.push({ label: arrow, insert: arrow, detail: arrowDetail(arrow) });
@@ -415,7 +445,7 @@ function keywordOptions(app: App | undefined, kind: string): Completion[] {
       type: "keyword",
       detail: keywordDetail(keyword),
     };
-    const template = KEYWORD_SNIPPETS[keyword];
+    const template = keywordSnippet(keyword, kind);
     return [template ? snippetCompletionWithIndent(template, base) : base];
   });
 }
@@ -605,6 +635,22 @@ export function completePlantUml(
     return null;
   }
 
+  const kind = classifyPlantUml(context.state.doc.toString());
+
+  // Typing `=` / `==` alone on a sequence line offers the divider snippet.
+  const dividerMatch = /=+$/.exec(before);
+  if (
+    kind === "sequence" &&
+    dividerMatch &&
+    before.trim() === dividerMatch[0]
+  ) {
+    return {
+      from: context.pos - dividerMatch[0].length,
+      options: [dividerCompletion()],
+      validFor: /^=*$/,
+    };
+  }
+
   const word = context.matchBefore(/[@!]?[\w-]*/);
   if (!word) return null;
   if (word.from === word.to && !context.explicit) return null;
@@ -620,9 +666,9 @@ export function completePlantUml(
     };
   }
 
-  const kind = classifyPlantUml(context.state.doc.toString());
   const options = [
     ...keywordOptions(app, kind),
+    ...(kind === "sequence" ? [dividerCompletion()] : []),
     ...arrowOptions(),
     ...symbolOptions(symbols),
     ...(atLineStart ? templateOptions() : []),
