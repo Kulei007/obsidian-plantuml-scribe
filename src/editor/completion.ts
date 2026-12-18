@@ -651,7 +651,7 @@ export function completePlantUml(
     };
   }
 
-  const word = context.matchBefore(/[@!]?[\w-]*/);
+  const word = context.matchBefore(/[@!]?[\w<>|.*#+^{}~=-]*/);
   if (!word) return null;
   if (word.from === word.to && !context.explicit) return null;
 
@@ -662,7 +662,7 @@ export function completePlantUml(
     return {
       from: word.from,
       options: directiveOptions(app),
-      validFor: /^[@!]?[\w-]*$/,
+      validFor: /^[@!]?[\w<>|.*#+^{}~=-]*$/,
     };
   }
 
@@ -677,7 +677,7 @@ export function completePlantUml(
   return {
     from: word.from,
     options,
-    validFor: /^[@!]?[\w-]*$/,
+    validFor: /^[@!]?[\w<>|.*#+^{}~=-]*$/,
   };
 }
 

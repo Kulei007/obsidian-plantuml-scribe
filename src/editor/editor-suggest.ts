@@ -12,6 +12,7 @@ import {
 } from "../templates";
 import { extractSymbols } from "../analysis/symbols";
 import {
+  ARROWS,
   DIRECTIVES,
   KEYWORDS,
   PRAGMA_VALUES,
@@ -22,6 +23,10 @@ import {
 } from "../analysis/plantuml-catalog";
 import { findThemes } from "../analysis/plantuml-themes";
 import { isSupportedStdlib, stdlibTargetLib } from "../stdlib/data";
+import {
+  isArrowQuery,
+  matchTrailingArrowToken,
+} from "./arrow-input";
 import {
   canonicalQuotePrefix,
   FenceLines,
@@ -50,6 +55,7 @@ import {
   withLineAffinity,
 } from "./snippets";
 import {
+  arrowDetail,
   directiveDetail,
   getLocale,
   keywordDetail,
@@ -152,6 +158,17 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     // Skip label/string areas where word completion is noise.
     if ((before.match(/"/g) ?? []).length % 2 === 1) return null;
 
+    // Typing arrow characters (`->`, `-->`, `<--`, `..>`, `o->`, …) filters
+    // the arrow candidates instead of closing the popup.
+    const arrowToken = matchTrailingArrowToken(before);
+    if (arrowToken) {
+      return {
+        start: { line: cursor.line, ch: cursor.ch - arrowToken.length },
+        end: cursor,
+        query: arrowToken,
+      };
+    }
+
     const match = TRIGGER_WORD_RE.exec(before);
     if (!match) return null;
 
@@ -230,6 +247,19 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
         ];
       }
       return [];
+    }
+
+    if (isArrowQuery(context.query)) {
+      return this.rank(
+        ARROWS.map((arrow, index) => ({
+          label: arrow,
+          detail: arrowDetail(arrow),
+          matchText: arrow,
+          priority: 0,
+          order: index,
+        })),
+        context.query,
+      );
     }
 
     if (category === "theme") {

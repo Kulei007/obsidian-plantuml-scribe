@@ -235,10 +235,15 @@ export function openFloatingMenu(
   return true;
 }
 
-function matchesTypedPrefix(item: FloatingMenuItem, lower: string): boolean {
+export function matchesTypedPrefix(item: FloatingMenuItem, lower: string): boolean {
   if (item.label.toLowerCase().startsWith(lower)) return true;
   if (item.insert.toLowerCase().startsWith(lower)) return true;
   return item.name !== undefined && item.name.toLowerCase().startsWith(lower);
+}
+
+/** Typed filter prefixes may contain keyword, symbol or arrow characters. */
+export function isValidFilterPrefix(typed: string): boolean {
+  return typed === "" || /^[\w@!<>|.*#+^{}~=-]+$/.test(typed);
 }
 
 function reopenFilteredMenu(view: EditorView): void {
@@ -263,7 +268,7 @@ function reopenFilteredMenu(view: EditorView): void {
   }
 
   const typed = state.doc.sliceString(anchor, pos);
-  if (typed !== "" && !/^[A-Za-z_!][\w-]*$/.test(typed)) {
+  if (!isValidFilterPrefix(typed)) {
     filterSession = null;
     return;
   }
