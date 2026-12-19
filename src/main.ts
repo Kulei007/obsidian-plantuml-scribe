@@ -102,7 +102,7 @@ function dirnameVault(path: string): string {
 
 export default class PlantUmlScribePlugin extends Plugin {
   settings: PlantUmlScribeSettings = { ...DEFAULT_SETTINGS };
-  /** 仅代码 / 实时预览 mode for md PlantUML code block editing widgets. */
+  /** 代码 / 预览 mode for md PlantUML code block editing widgets. */
   mdBlockMode: "code" | "preview" = "code";
   private extensionsRegistered = false;
   private embedRegistry: EmbedRegistryLike | null = null;

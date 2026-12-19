@@ -2,7 +2,6 @@ import {
   Notice,
   TextFileView,
   WorkspaceLeaf,
-  normalizePath,
   setIcon,
 } from "obsidian";
 import { Compartment, EditorState, Extension } from "@codemirror/state";
@@ -41,13 +40,12 @@ import { plantUmlFoldService } from "../editor/fold";
 import { plantUmlDocumentLinter } from "../editor/diagnostics";
 import { extractSymbols, PlantUmlSymbol } from "../analysis/symbols";
 import { ConfirmReplaceModal } from "../modals/confirm-replace-modal";
-import { ExportModal, ExportOptions } from "../modals/export-modal";
-import { saveFileWithDialog } from "../utils/save-file";
+import { ExportModal } from "../modals/export-modal";
 import {
-  injectSvg,
-  svgToPng,
-  withOpaqueBackground,
-} from "../rendering/svg-dom";
+  defaultPathBesideFile,
+  exportDiagram,
+} from "../utils/diagram-export";
+import { injectSvg } from "../rendering/svg-dom";
 import { symbolKindLabel, t, templateLabel } from "../i18n";
 import type PlantUmlScribePlugin from "../main";
 
@@ -904,98 +902,26 @@ export class PumlView extends TextFileView {
       svg,
       this.file?.basename ?? "diagram",
       (options) => {
-        void this.performExport(svg, options);
+        void exportDiagram({
+          app: this.app,
+          svg,
+          options,
+          defaultPath: (kind) =>
+            defaultPathBesideFile(
+              this.app,
+              this.file?.path,
+              this.file?.basename ?? "diagram",
+              kind,
+            ),
+          folder: this.file?.parent?.path ?? "",
+          baseName: this.file?.basename ?? "diagram",
+        });
       },
     ).open();
-  }
-
-  /** Default "save as" location: next to the source file, as an absolute path. */
-  private defaultSavePath(kind: "svg" | "png"): string {
-    const name = `${this.file?.basename ?? "diagram"}.${kind}`;
-    const adapter = this.app.vault.adapter as unknown as {
-      getFullPath?: (path: string) => string;
-    };
-    try {
-      if (this.file && typeof adapter.getFullPath === "function") {
-        const full = adapter.getFullPath(this.file.path).replace(/\\/g, "/");
-        const dir = full.slice(0, full.lastIndexOf("/") + 1);
-        if (dir) return `${dir}${name}`;
-      }
-    } catch {
-      // Ignore: fall back to a bare file name.
-    }
-    return name;
-  }
-
-  private async performExport(
-    baseSvg: string,
-    options: ExportOptions,
-  ): Promise<void> {
-    try {
-      const svg = options.transparent
-        ? baseSvg
-        : withOpaqueBackground(baseSvg);
-      const data: string | ArrayBuffer =
-        options.format === "svg"
-          ? svg
-          : await svgToPng(svg, options.scale, options.transparent, {
-              decodeFailed: t("export.decodeFailed"),
-              canvasUnavailable: t("export.canvasUnavailable"),
-              pngEncodeFailed: t("export.pngEncodeFailed"),
-            });
-
-      // Preferred: native "Save as" dialog (any folder, any file name).
-      const saved = saveFileWithDialog(data, {
-        title: t("export.saveTitle"),
-        defaultPath: this.defaultSavePath(options.format),
-        filterName:
-          options.format === "svg"
-            ? t("export.filterSvg")
-            : t("export.filterPng"),
-        extensions: [options.format],
-      });
-      if (saved.status === "canceled") return;
-      if (saved.status === "saved") {
-        new Notice(t("export.done", { path: saved.path }));
-        return;
-      }
-
-      // Fallback (no desktop dialog bridge): save into the vault.
-      const path = await this.uniqueExportPath(options.format);
-      if (options.format === "svg") {
-        await this.app.vault.create(path, svg);
-      } else {
-        await this.app.vault.createBinary(path, data as ArrayBuffer);
-      }
-      new Notice(t("export.done", { path }));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      new Notice(t("export.failed", { message }));
-    }
   }
 
   /** Returns the last successful SVG string from the engine. */
   private renderSvgForExport(): string | null {
     return this.lastSvg;
-  }
-
-  private async uniqueExportPath(kind: "svg" | "png"): Promise<string> {
-    const file = this.file;
-    const folder = file?.parent?.path ?? "";
-    const base = file?.basename ?? "diagram";
-    const build = (suffix: string) =>
-      normalizePath(
-        folder && folder !== "/"
-          ? `${folder}/${base}${suffix}.${kind}`
-          : `${base}${suffix}.${kind}`,
-      );
-
-    let candidate = build("");
-    let index = 1;
-    while (this.app.vault.getAbstractFileByPath(candidate)) {
-      candidate = build(` ${index}`);
-      index++;
-    }
-    return candidate;
   }
 }
