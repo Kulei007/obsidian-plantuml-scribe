@@ -35,6 +35,7 @@ import { createColorKeymap } from "../editor/color-keymap";
 import { pumlColorSwatches } from "../editor/color-swatches";
 import { floatingMenuTypingFilter } from "../editor/floating-menu";
 import { createCodeCompletionKeys } from "../editor/completion-keys";
+import { snippetViewTracker } from "../editor/snippets";
 import { plantUmlSyntaxHighlight } from "../editor/plantuml-tokens";
 import { plantUmlFoldService } from "../editor/fold";
 import { plantUmlDocumentLinter } from "../editor/diagnostics";
@@ -287,6 +288,7 @@ export class PumlView extends TextFileView {
           pumlColorSwatches(this.plugin.app),
           plantUmlFoldService,
           floatingMenuTypingFilter(),
+          snippetViewTracker(),
           createCodeCompletionKeys(this.plugin.app, () => true, false),
           autocompletion({
             override: [

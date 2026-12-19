@@ -101,37 +101,31 @@ type NamedCompletion = Completion & { name?: string };
 
 export function notePositionItems(): FloatingMenuItem[] {
   const detail = t("completion.notePosition");
+  const multiName = t("completion.noteMultiLine");
+  const single = (label: string, snippet: string): FloatingMenuItem => ({
+    label,
+    insert: label,
+    detail,
+    snippet,
+  });
+  const multi = (label: string, snippet: string): FloatingMenuItem => ({
+    label,
+    insert: label,
+    name: multiName,
+    detail,
+    snippet,
+  });
   return [
-    {
-      label: "left of",
-      insert: "left of",
-      detail,
-      snippet: "left of ${1:A}: ${2:text}",
-    },
-    {
-      label: "right of",
-      insert: "right of",
-      detail,
-      snippet: "right of ${1:A}: ${2:text}",
-    },
-    {
-      label: "over",
-      insert: "over",
-      detail,
-      snippet: "over ${1:A}: ${2:text}",
-    },
-    {
-      label: "top of",
-      insert: "top of",
-      detail,
-      snippet: "top of ${1:A}: ${2:text}",
-    },
-    {
-      label: "bottom of",
-      insert: "bottom of",
-      detail,
-      snippet: "bottom of ${1:A}: ${2:text}",
-    },
+    single("left of", "left of ${1:A}: ${2:text}"),
+    multi("left of", "left of ${1:A}\n  ${2:text}\nend note"),
+    single("right of", "right of ${1:A}: ${2:text}"),
+    multi("right of", "right of ${1:A}\n  ${2:text}\nend note"),
+    single("over", "over ${1:A}: ${2:text}"),
+    multi("over", "over ${1:A}\n  ${2:text}\nend note"),
+    single("top of", "top of ${1:A}: ${2:text}"),
+    multi("top of", "top of ${1:A}\n  ${2:text}\nend note"),
+    single("bottom of", "bottom of ${1:A}: ${2:text}"),
+    multi("bottom of", "bottom of ${1:A}\n  ${2:text}\nend note"),
   ];
 }
 

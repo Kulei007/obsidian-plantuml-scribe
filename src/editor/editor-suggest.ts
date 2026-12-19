@@ -530,7 +530,7 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       );
       context.editor.replaceRange(parsed.text, context.start, context.end);
       const slots = snippetPositions(context.start, parsed);
-      setActiveSnippet(slots);
+      setActiveSnippet(slots, getLastFocusedView());
       if (slots[0]) {
         context.editor.setSelection(
           { line: slots[0].line, ch: slots[0].ch },

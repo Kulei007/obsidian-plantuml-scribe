@@ -98,6 +98,7 @@ const EN = {
   "completion.includeStdlib": "Standard library (not enabled)",
   "completion.includeC4": "C4 standard library (downloaded on demand)",
   "completion.notePosition": "Note position",
+  "completion.noteMultiLine": "Multi-line (end note)",
   "completion.symbolDetail": "{kind} · line {line}",
   "hover.definition": "Defined as {kind} · line {line}",
 
@@ -271,6 +272,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "completion.includeStdlib": "标准库（当前未启用）",
   "completion.includeC4": "C4 标准库（按需下载）",
   "completion.notePosition": "Note 位置",
+  "completion.noteMultiLine": "多行（end note）",
   "completion.symbolDetail": "{kind} · 第 {line} 行",
   "hover.definition": "定义：{kind} · 第 {line} 行",
 
