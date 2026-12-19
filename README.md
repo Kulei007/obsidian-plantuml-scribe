@@ -25,11 +25,12 @@ engine bundled into the plugin — fully local, offline, no Java or server.
   (comments, directives, keywords, arrows, dividers, strings, stereotypes,
   colors, Creole/HTML tags) and diagnosed inline.
 - **Code block editing UI** — while the cursor is inside a PlantUML fence in a
-  Markdown editor, a `Code only` / `Live preview` segmented toggle floats at
-  the block's top-right corner (the mode is shared across blocks). In live
-  preview mode the diagram renders into a floating panel on the right with the
-  bundled engine and updates as you type (debounced), repositioning on scroll
-  and hiding when the block leaves the viewport.
+  Markdown editor, a `Code` / `Preview` segmented toggle floats at the block's
+  top-right corner (the mode is shared across blocks). In preview mode the
+  diagram renders into a floating panel on the right with the bundled engine
+  and updates as you type (debounced), repositioning on scroll and hiding when
+  the block leaves the viewport. The panel offers the same download (SVG / PNG
+  through the export dialog) and zoom / pan controls as the `.puml` preview.
 - **Completion and hover** — diagram templates, keywords, arrows, preprocessor
   directives, `skinparam` keys/values, `!theme` names (43 themes) and symbols
   parsed from the current diagram (participants, actors, classes, states,
