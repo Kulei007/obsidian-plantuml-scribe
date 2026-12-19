@@ -47,7 +47,8 @@ engine bundled into the plugin — fully local, offline, no Java or server.
   single-row popup: inserted text on the left, friendly name right-aligned,
   item type at the far right.
 - **Chained completion** — `note` → left of / right of / over / top of /
-  bottom of; `skinparam` → key → enumerated values or the color picker;
+  bottom of, each available as single-line (`: text`) or multi-line
+  (`end note`); `skinparam` → key → enumerated values or the color picker;
   `!theme` → theme list; `!include` → common standard-library paths;
   `!pragma` → pragma values. Snippets (`alt/else/end`, `if/then/endif`,
   `participant … as …`, `!define` …) carry `${n:text}` placeholders that Tab

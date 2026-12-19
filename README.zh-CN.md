@@ -33,7 +33,8 @@ PlantUML Scribe 是一个 Obsidian 插件：为 `.puml` / `.plantuml` / `.pu` �
   在 PlantUML 代码（笔记或 `.puml`）中按
   `Tab` / `Enter` / `Space` / `:` 可弹出补全；所有补全窗统一为单行样式：插入文本在左、
   友好名称右对齐、类型说明在最右。
-- **链式补全** —— `note` → left of / right of / over / top of / bottom of；
+- **链式补全** —— `note` → left of / right of / over / top of / bottom of
+  （每个位置提供单行 `: 文本` 与多行 `end note` 两种选项）；
   `skinparam` → 键 → 枚举值或取色器；`!theme` → 主题列表；`!include` → 常用标准库路径；
   `!pragma` → 取值。片段（`alt/else/end`、`if/then/endif`、`participant … as …`、
   `!define` …）带 `${n:text}` 占位符，在 Markdown 笔记中可用 Tab 跳格。
