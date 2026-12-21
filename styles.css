@@ -1145,10 +1145,10 @@
 }
 
 /* Leave room for Obsidian's </> edit-block button in Live Preview. */
-.cm-embed-block:has(.embed-actions) .ps-fullscreen-btn,
-.internal-embed:has(.embed-actions) .ps-fullscreen-btn {
+.markdown-source-view .cm-embed-block .ps-fullscreen-btn,
+.markdown-source-view .ps-embed .ps-fullscreen-btn {
   top: var(--size-2-2, 4px);
-  right: calc(var(--size-4-10, 40px) + 4px);
+  right: var(--size-4-10, 40px);
 }
 
 /* Fullscreen lightbox for rendered diagrams. */

@@ -1,6 +1,5 @@
 import { t } from "../i18n";
 
-const SVG_NS = "http://www.w3.org/2000/svg";
 const MIN_SCALE = 0.5;
 const MAX_SCALE = 4;
 
@@ -56,42 +55,41 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function createSvgIcon(
-  doc: Document,
+function appendSvgIcon(
+  parent: HTMLElement,
   paths: readonly string[],
   size: number,
-): SVGSVGElement {
-  const svg = doc.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
+): void {
+  const svg = parent.createSvg("svg", {
+    attr: {
+      viewBox: "0 0 24 24",
+      width: String(size),
+      height: String(size),
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    },
+  });
   for (const d of paths) {
-    const path = doc.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", d);
-    svg.appendChild(path);
+    svg.createSvg("path", { attr: { d } });
   }
-  return svg;
 }
 
 function createIconButton(
-  doc: Document,
+  parent: HTMLElement,
   className: string,
   label: string,
   paths: readonly string[],
   iconSize: number,
 ): HTMLButtonElement {
-  const button = doc.createElement("button");
-  button.type = "button";
-  button.className = className;
-  button.setAttribute("title", label);
-  button.setAttribute("aria-label", label);
-  button.appendChild(createSvgIcon(doc, paths, iconSize));
+  const button = parent.createEl("button", {
+    cls: className,
+    attr: { type: "button", title: label, "aria-label": label },
+  });
+  appendSvgIcon(button, paths, iconSize);
   return button;
 }
 
@@ -168,7 +166,6 @@ function isLightDiagramPalette(svg: SVGSVGElement): boolean {
 }
 
 function addWhiteBackground(
-  doc: Document,
   svg: SVGSVGElement,
   fallbackWidth: number,
   fallbackHeight: number,
@@ -181,13 +178,16 @@ function addWhiteBackground(
     viewBox.every(Number.isFinite) &&
     viewBox[2] > 0 &&
     viewBox[3] > 0;
-  const rect = doc.createElementNS(SVG_NS, "rect");
-  rect.setAttribute("class", "ps-fs-bg");
-  rect.setAttribute("x", hasViewBox ? String(viewBox[0]) : "0");
-  rect.setAttribute("y", hasViewBox ? String(viewBox[1]) : "0");
-  rect.setAttribute("width", String(hasViewBox ? viewBox[2] : fallbackWidth));
-  rect.setAttribute("height", String(hasViewBox ? viewBox[3] : fallbackHeight));
-  rect.setAttribute("fill", "#ffffff");
+  const rect = svg.createSvg("rect", {
+    cls: "ps-fs-bg",
+    attr: {
+      x: hasViewBox ? String(viewBox[0]) : "0",
+      y: hasViewBox ? String(viewBox[1]) : "0",
+      width: String(hasViewBox ? viewBox[2] : fallbackWidth),
+      height: String(hasViewBox ? viewBox[3] : fallbackHeight),
+      fill: "#ffffff",
+    },
+  });
   svg.insertBefore(rect, svg.firstChild);
 }
 
@@ -214,66 +214,58 @@ class DiagramFullscreenViewer {
     const { width: naturalWidth, height: naturalHeight } = svgSizeOf(sourceSvg);
     const fit = this.fitSize(win, naturalWidth, naturalHeight);
 
-    const overlay = doc.createElement("div");
-    overlay.className = "ps-fs-lb";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-hidden", "true");
-    overlay.setAttribute("aria-label", t("fullscreen.open"));
+    const overlay = doc.body.createDiv({
+      cls: "ps-fs-lb",
+      attr: {
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-hidden": "true",
+        "aria-label": t("fullscreen.open"),
+      },
+    });
 
-    const stage = doc.createElement("div");
-    stage.className = "ps-fs-stage";
+    const stage = overlay.createDiv({ cls: "ps-fs-stage" });
 
     const svgEl = sourceSvg.cloneNode(true) as SVGSVGElement;
     svgEl.classList.add("ps-fs-svg");
     if (isLightDiagramPalette(svgEl)) {
       svgEl.classList.add("is-light-palette");
-      addWhiteBackground(doc, svgEl, naturalWidth, naturalHeight);
+      addWhiteBackground(svgEl, naturalWidth, naturalHeight);
     }
+    overlay.appendChild(svgEl);
 
-    const top = doc.createElement("div");
-    top.className = "ps-fs-top";
-    const titleEl = doc.createElement("span");
-    titleEl.className = "ps-fs-title";
-    titleEl.textContent = options.title?.trim() || "PlantUML";
+    const top = overlay.createDiv({ cls: "ps-fs-top" });
+    top.createSpan({
+      cls: "ps-fs-title",
+      text: options.title?.trim() || "PlantUML",
+    });
 
-    const actions = doc.createElement("div");
-    actions.className = "ps-fs-actions";
+    const actions = top.createDiv({ cls: "ps-fs-actions" });
     const resetBtn = createIconButton(
-      doc,
+      actions,
       "ps-fs-btn ps-fs-reset",
       t("preview.reset"),
       ICON_PATHS.reset,
       18,
     );
     const closeBtn = createIconButton(
-      doc,
+      actions,
       "ps-fs-btn ps-fs-close",
       t("fullscreen.close"),
       ICON_PATHS.close,
       18,
     );
-    actions.append(resetBtn, closeBtn);
-    top.append(titleEl, actions);
 
-    const hud = doc.createElement("div");
-    hud.className = "ps-fs-hud";
-    const pctEl = doc.createElement("b");
-    pctEl.className = "ps-fs-pct";
-    pctEl.textContent = "100%";
-    const sep1 = doc.createElement("span");
-    sep1.className = "ps-fs-sep";
-    const zoomHint = doc.createElement("span");
-    zoomHint.className = "ps-fs-hint-zoom";
-    zoomHint.textContent = t("fullscreen.zoomHint");
-    const sep2 = doc.createElement("span");
-    sep2.className = "ps-fs-sep";
-    const escHint = doc.createElement("span");
-    escHint.textContent = t("fullscreen.escHint");
-    hud.append(pctEl, sep1, zoomHint, sep2, escHint);
+    const hud = overlay.createDiv({ cls: "ps-fs-hud" });
+    const pctEl = hud.createEl("b", { cls: "ps-fs-pct", text: "100%" });
+    hud.createSpan({ cls: "ps-fs-sep" });
+    hud.createSpan({
+      cls: "ps-fs-hint-zoom",
+      text: t("fullscreen.zoomHint"),
+    });
+    hud.createSpan({ cls: "ps-fs-sep" });
+    hud.createSpan({ text: t("fullscreen.escHint") });
 
-    overlay.append(stage, svgEl, top, hud);
-    doc.body.appendChild(overlay);
     doc.body.classList.add("ps-fs-lock");
 
     const reduceMotion = win.matchMedia(
@@ -662,10 +654,9 @@ export function mountFullscreenButton(
   title?: string,
 ): HTMLButtonElement {
   removeFullscreenButton(host);
-  const doc = host.ownerDocument;
   const label = t("fullscreen.open");
   const button = createIconButton(
-    doc,
+    host,
     "ps-fullscreen-btn",
     label,
     ICON_PATHS.expand,
@@ -683,6 +674,5 @@ export function mountFullscreenButton(
       openFullscreenDiagram(svg, { title, trigger: button });
     }
   });
-  host.appendChild(button);
   return button;
 }
