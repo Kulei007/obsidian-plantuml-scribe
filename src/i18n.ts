@@ -72,6 +72,11 @@ const EN = {
   "preview.errorLine": "Line {line}",
   "preview.renderError": "PlantUML render error: {message}",
 
+  "fullscreen.open": "View fullscreen",
+  "fullscreen.close": "Close fullscreen",
+  "fullscreen.zoomHint": "Wheel: zoom · Drag: pan · Double-click: 1×/2×",
+  "fullscreen.escHint": "ESC to exit",
+
   "color.title": "Pick a color",
   "color.cancel": "Cancel",
   "color.insert": "Insert",
@@ -245,6 +250,11 @@ const ZH_CN: Record<MessageKey, string> = {
   "preview.loading": "渲染中…",
   "preview.errorLine": "第 {line} 行",
   "preview.renderError": "PlantUML 渲染错误：{message}",
+
+  "fullscreen.open": "全屏查看",
+  "fullscreen.close": "关闭全屏",
+  "fullscreen.zoomHint": "滚轮缩放 · 拖拽平移 · 双击 1×/2×",
+  "fullscreen.escHint": "ESC 退出",
 
   "color.title": "选择颜色",
   "color.cancel": "取消",

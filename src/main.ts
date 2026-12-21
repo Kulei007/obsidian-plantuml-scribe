@@ -34,6 +34,10 @@ import {
 } from "./editor/puml-fence";
 import { registerPlantUmlBlocks } from "./rendering/md-blocks";
 import {
+  closeFullscreenDiagram,
+  mountFullscreenButton,
+} from "./rendering/fullscreen";
+import {
   applyDefaultFont,
   buildDiagramFontStack,
   mapErrorLineAfterInjection,
@@ -211,6 +215,7 @@ export default class PlantUmlScribePlugin extends Plugin {
   }
 
   onunload(): void {
+    closeFullscreenDiagram();
     if (this.embedRegistry) {
       try {
         if (typeof this.embedRegistry.unregisterExtensions === "function") {
@@ -713,6 +718,11 @@ export default class PlantUmlScribePlugin extends Plugin {
           const root = parsed.documentElement;
           if (root && root.nodeName.toLowerCase() !== "parsererror") {
             container.appendChild(root);
+            mountFullscreenButton(
+              embed,
+              () => container.querySelector("svg"),
+              file.basename,
+            );
           } else {
             container.createDiv({
               cls: "ps-error",

@@ -1,6 +1,10 @@
 import { MarkdownRenderChild, MarkdownPostProcessorContext } from "obsidian";
 import type PlantUmlScribePlugin from "../main";
 import { injectSvg } from "./svg-dom";
+import {
+  mountFullscreenButton,
+  removeFullscreenButton,
+} from "./fullscreen";
 import { t } from "../i18n";
 
 function showBlockError(
@@ -33,6 +37,7 @@ function createBlockHandler(plugin: PlantUmlScribePlugin) {
     const render = async () => {
       const code = source.trim();
       if (!code) {
+        removeFullscreenButton(el);
         container.empty();
         container.createDiv({ cls: "ps-block-empty", text: t("block.empty") });
         return;
@@ -47,13 +52,17 @@ function createBlockHandler(plugin: PlantUmlScribePlugin) {
       });
       if (!result.ok && result.kind === "stale") return;
       if (!result.ok) {
+        removeFullscreenButton(el);
         showBlockError(container, result.line, result.message);
         return;
       }
       const svg = injectSvg(container, result.svg);
       if (!svg) {
+        removeFullscreenButton(el);
         showBlockError(container, undefined, "Invalid SVG from PlantUML engine.");
+        return;
       }
+      mountFullscreenButton(el, () => container.querySelector("svg"));
     };
 
     child.registerEvent(

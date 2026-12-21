@@ -1,6 +1,7 @@
 import { MarkdownRenderChild, TFile } from "obsidian";
 import { t } from "../i18n";
 import { injectSvg } from "../rendering/svg-dom";
+import { mountFullscreenButton } from "../rendering/fullscreen";
 import type PlantUmlScribePlugin from "../main";
 
 export class PumlEmbed extends MarkdownRenderChild {
@@ -84,7 +85,13 @@ export class PumlEmbed extends MarkdownRenderChild {
           cls: "ps-error",
           text: "Invalid SVG from PlantUML engine.",
         });
+        return;
       }
+      mountFullscreenButton(
+        this.containerEl,
+        () => container.querySelector("svg"),
+        this.file.basename,
+      );
     } catch (error) {
       if (token !== this.renderToken) return;
       container.empty();
