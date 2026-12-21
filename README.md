@@ -23,7 +23,9 @@ engine bundled into the plugin — fully local, offline, no Java or server.
 - **Markdown code blocks** — `` ```plantuml `` and `` ```puml `` fences are
   rendered in reading view and Live Preview, highlighted inside the editor
   (comments, directives, keywords, arrows, dividers, strings, stereotypes,
-  colors, Creole/HTML tags) and diagnosed inline.
+  colors, Creole/HTML tags) and diagnosed inline. Pasting code with Windows
+  (CRLF) line endings into a fence or the `.puml` editor converts them to LF,
+  so externally copied code does not gain extra blank lines.
 - **Code block editing UI** — while the cursor is inside a PlantUML fence in a
   Markdown editor, a `Code` / `Preview` segmented toggle floats at the block's
   top-right corner (the mode is shared across blocks). In preview mode the
@@ -100,6 +102,13 @@ engine bundled into the plugin — fully local, offline, no Java or server.
 - **Diagram theme source** — `Follow Obsidian` passes a dark flag matching the
   app appearance; `Diagram theme only` keeps the light palette so `!theme` /
   `skinparam` decide all colors.
+- **Default font** — diagrams mix Obsidian's fonts by script by default: Latin
+  characters use the `Monospace font` appearance setting, while Chinese / CJK
+  characters use the `Text font` setting (through a CSS font fallback list).
+  Monospace fonts that themselves contain CJK glyphs (e.g. `霞鹜文楷等宽`) are
+  only used as a last resort so Chinese keeps the text font. If the diagram
+  sets `skinparam defaultFontName` — or a `!theme` / `<style>` supplies a
+  font — that font is used instead.
 
 ## Installation
 
