@@ -19,6 +19,7 @@ import {
   templateDocument,
 } from "./templates";
 import { mdPlantUmlSupport } from "./editor/md-plantuml";
+import { mdPlantUmlClipboardNormalization } from "./editor/plantuml-clipboard";
 import { mdBlockEditorUi } from "./editor/md-block-ui";
 import { PlantUmlEditorSuggest } from "./editor/editor-suggest";
 import { mdColorKeymap } from "./editor/color-keymap";
@@ -32,6 +33,12 @@ import {
   scanPumlFences,
 } from "./editor/puml-fence";
 import { registerPlantUmlBlocks } from "./rendering/md-blocks";
+import {
+  applyDefaultFont,
+  buildDiagramFontStack,
+  mapErrorLineAfterInjection,
+  sanitizeFontStack,
+} from "./rendering/default-font";
 import { plantUmlEngine, PlantUmlRenderResult } from "./rendering/plantuml-engine";
 import {
   DEFAULT_STDLIB_SOURCE_URL,
@@ -142,6 +149,7 @@ export default class PlantUmlScribePlugin extends Plugin {
 
     // Markdown editor enhancements are scoped to plantuml / puml fences only.
     this.registerEditorExtension(mdPlantUmlSupport(() => this.settings, this));
+    this.registerEditorExtension(mdPlantUmlClipboardNormalization());
     this.registerEditorExtension(mdBlockEditorUi(this));
     this.registerEditorExtension(mdColorKeymap(this));
     this.registerEditorExtension(mdColorSwatches(this.app));
@@ -266,14 +274,43 @@ export default class PlantUmlScribePlugin extends Plugin {
     code: string,
     options: { sourcePath?: string; coalesce?: boolean } = {},
   ): Promise<PlantUmlRenderResult> {
+    const font = applyDefaultFont(code, this.diagramFontStack());
     await this.prepareStdlib(code);
     const dark =
       this.settings.diagramThemeSource === "diagram" ? false : this.isDark();
-    return plantUmlEngine.render(code, {
+    const result = await plantUmlEngine.render(font.code, {
       dark,
       coalesce: options.coalesce,
       sourcePath: options.sourcePath ?? "",
     });
+    if (!result.ok && result.kind === "diagram-error") {
+      const line = mapErrorLineAfterInjection(result.line, font);
+      if (line !== result.line) return { ...result, line };
+    }
+    return result;
+  }
+
+  /**
+   * Default diagram font stack from Obsidian's appearance settings: Latin
+   * characters use the Monospace font, CJK characters use the Text font.
+   */
+  private diagramFontStack(): string {
+    return buildDiagramFontStack(
+      this.vaultConfig("textFontFamily"),
+      this.vaultConfig("monospaceFontFamily"),
+    );
+  }
+
+  private vaultConfig(key: string): string {
+    try {
+      const vault = this.app.vault as unknown as {
+        getConfig?: (key: string) => unknown;
+      };
+      if (typeof vault.getConfig !== "function") return "";
+      return sanitizeFontStack(vault.getConfig(key));
+    } catch {
+      return "";
+    }
   }
 
   private async prepareStdlib(code: string): Promise<void> {
