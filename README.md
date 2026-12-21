@@ -33,6 +33,13 @@ engine bundled into the plugin — fully local, offline, no Java or server.
   and updates as you type (debounced), repositioning on scroll and hiding when
   the block leaves the viewport. The panel offers the same download (SVG / PNG
   through the export dialog) and zoom / pan controls as the `.puml` preview.
+- **Fullscreen viewer** — hover a rendered PlantUML block in a Markdown note
+  or an `![[diagram.puml]]` embed to reveal a fullscreen button at the
+  top-right corner. Clicking it opens a dark lightbox with
+  grab-to-pan dragging, pointer-anchored wheel zoom (50%–400%) rendered as a
+  lossless vector SVG at the actual zoomed size (light-palette diagrams get a
+  white background), a reset-view button (also double-click or `0`) and
+  keyboard shortcuts (`+`, `-`, `Esc`).
 - **Completion and hover** — diagram templates, keywords, arrows, preprocessor
   directives, `skinparam` keys/values, `!theme` names (43 themes) and symbols
   parsed from the current diagram (participants, actors, classes, states,
