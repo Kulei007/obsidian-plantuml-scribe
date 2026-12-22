@@ -11,7 +11,8 @@ PlantUML Scribe 是一个 Obsidian 插件：为 `.puml` / `.plantuml` / `.pu` �
 ## 功能
 
 - **`.puml` / `.plantuml` / `.pu` 分栏编辑** —— CodeMirror 6 编辑器，带行号、折叠
-  （行号后的 chevron 图标、悬停显示）、撤销历史与实时预览（默认 250ms 防抖）。
+  （行号后的 chevron 图标、悬停显示；支持 `{ … }` 块、关键字块、多行 `note … end note`
+  与 `<style> … </style>`）、撤销历史与实时预览（默认 250ms 防抖）。
 - **内置 PlantUML 引擎** —— `@plantuml/core`（TeaVM 版）+ Graphviz 布局
   （`viz-global.js`）+ 43 个内置 `!theme` 主题；离线可用，无需联网。
 - **图类型工具栏** —— 15 个 PlantUML 模板（时序图、类图、用例图、活动图、状态图、
@@ -28,8 +29,12 @@ PlantUML Scribe 是一个 Obsidian 插件：为 `.puml` / `.plantuml` / `.pu` �
 - **全屏查看** —— 鼠标悬浮 Markdown 笔记中渲染好的 PlantUML 图或 `![[diagram.puml]]`
   嵌入图时，右上角出现全屏按钮；全屏浮层使用深色遮罩，支持手型拖动平移、以
   指针为锚点的滚轮缩放（50%–400%，按缩放后的实际尺寸重绘矢量 SVG，浅色图自动加白底，
-  放大始终无损清晰）、重置视图（按钮、双击或 `0`）以及快捷键（`+`、`-`、`Esc`）。
-- **补全与悬浮提示** —— 图类型模板、关键字、箭头、预处理指令、`skinparam` 键/值、
+  放大始终无损清晰）、下载（SVG / PNG 导出弹窗）、重置视图（按钮、双击或 `0`）以及
+  快捷键（`+`、`-`、`Esc`）。
+- **补全与悬浮提示** —— 图类型模板、关键字、箭头、预处理指令、`skinparam` 键/值
+  （含 `skinparam xxx { BorderColor … FontSize … }` 块内属性与 `sequenceMessageAlign
+  center`、`sequenceDividerFontStyle bold`、`shadowing false` 等取值）、`<style>`
+  样式块（选择器、样式属性与取值高亮和补全）、
   `!theme` 主题名（43 个）以及从当前图解析出的符号（参与者、角色、类、状态、节点、
   组件、用例、对象、宏等）；补全关键词按当前图类型过滤（如时序图只提示 `participant`/`alt`
   等，活动图只提示 `start`/`fork` 等；类型尚未确定时显示全部）；输入箭头字符（`-`、`->`、
@@ -50,8 +55,8 @@ PlantUML Scribe 是一个 Obsidian 插件：为 `.puml` / `.plantuml` / `.pu` �
 - **语法诊断** —— PlantUML 语法错误以错误图返回，插件提取出错行号与原因，在 `.puml`
   与 Markdown 代码块中划线提示；静态检查补充：未知 `!theme`、缺失的 `!include` 文件、
   `@start`/`@end` 配对、空图等。
-- **导出** —— 将当前图导出为 SVG 或 1x/2x/3x PNG（可选透明背景），走系统「另存为」
-  对话框（不可用时回退到 vault）。
+- **导出** —— 将当前图导出为 SVG 或 1x/2x/3x PNG，走系统「另存为」对话框（不可用时
+  回退到 vault）；默认不透明背景，需要时在导出弹窗中开启「透明背景」。
 - **嵌入** —— 笔记中 `![[diagram.puml]]` 在实时预览与阅读视图中渲染，图文件修改后自动刷新。
 - **本地 `!include`** —— `!include ./common.puml`、`!theme mytheme from ./themes`
   会按图文件所在目录解析 vault 内的文件；不会读取 vault 之外的内容。

@@ -12,7 +12,9 @@ engine bundled into the plugin — fully local, offline, no Java or server.
 
 - **Split editor for `.puml` / `.plantuml` / `.pu`** — CodeMirror 6 editor with
   line numbers, folding (chevron gutter after the line numbers, revealed on
-  hover), undo history and a live preview (250 ms debounce by default).
+  hover; covers `{ … }` blocks, keyword blocks, multi-line `note … end note`
+  and `<style> … </style>`), undo history and a live preview (250 ms debounce
+  by default).
 - **Bundled PlantUML engine** — `@plantuml/core` (TeaVM build) + Graphviz
   layout (`viz-global.js`) + 43 built-in `!theme` themes. No network needed;
   the engine renders in the app process.
@@ -38,10 +40,15 @@ engine bundled into the plugin — fully local, offline, no Java or server.
   top-right corner. Clicking it opens a dark lightbox with
   grab-to-pan dragging, pointer-anchored wheel zoom (50%–400%) rendered as a
   lossless vector SVG at the actual zoomed size (light-palette diagrams get a
-  white background), a reset-view button (also double-click or `0`) and
-  keyboard shortcuts (`+`, `-`, `Esc`).
+  white background), a download button (SVG / PNG through the export dialog),
+  a reset-view button (also double-click or `0`) and keyboard shortcuts (`+`,
+  `-`, `Esc`).
 - **Completion and hover** — diagram templates, keywords, arrows, preprocessor
-  directives, `skinparam` keys/values, `!theme` names (43 themes) and symbols
+  directives, `skinparam` keys/values (including `skinparam xxx { BorderColor
+  … FontSize … }` block properties and values such as `sequenceMessageAlign
+  center`, `sequenceDividerFontStyle bold`, `shadowing false`), `<style>`
+  blocks (selectors, style properties and values highlighted and completed),
+  `!theme` names (43 themes) and symbols
   parsed from the current diagram (participants, actors, classes, states,
   nodes, components, use-cases, objects, macros …). Keyword candidates are
   filtered by the current diagram type (e.g. `participant`/`alt` only in
@@ -71,9 +78,10 @@ engine bundled into the plugin — fully local, offline, no Java or server.
   the plugin extracts the offending line and message, underlining it in `.puml`
   and Markdown fences. Static checks add: unknown `!theme`, missing `!include`
   files, `@start`/`@end` pairing and empty diagrams.
-- **Export** — save the current diagram as SVG or 1x/2x/3x PNG, with or without
-  transparent background, through the native "Save as" dialog (falls back to
-  the vault).
+- **Export** — save the current diagram as SVG or 1x/2x/3x PNG through the
+  native "Save as" dialog (falls back to the vault). Exports use an opaque
+  background by default; enable Transparent background in the dialog when
+  needed.
 - **Embeds** — `![[diagram.puml]]` renders in Live Preview and reading view and
   refreshes when the diagram file changes.
 - **Local `!include`** — `!include ./common.puml` and
