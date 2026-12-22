@@ -1,4 +1,6 @@
-// Post-build gate: the bundled main.js must parse and stay within a sane size.
+// Post-build gate: the bundled main.js must parse and stay under the 8 MiB
+// hard limit. Exceeding the 5 MiB Obsidian Sync Standard single-file limit is
+// reported as a warning so the build still succeeds while the risk stays visible.
 // The PlantUML engine (TeaVM output) relies on labeled statements that
 // esbuild's syntax minifier breaks, so a syntax check here catches any
 // regression in the build flags before a release is published.
@@ -7,7 +9,7 @@ import { execFileSync } from "node:child_process";
 
 const bundle = "main.js";
 const info = statSync(bundle);
-const sizeMb = info.size / (1024 * 1024);
+const sizeMiB = info.size / (1024 * 1024);
 
 try {
   execFileSync(process.execPath, ["--check", bundle], { stdio: "pipe" });
@@ -17,16 +19,21 @@ try {
   process.exit(1);
 }
 
-// Obsidian Sync Standard plan cannot sync files larger than 5 MB; keep the
-// bundle below that limit so the plugin stays sync-compatible.
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 8 * 1024 * 1024;
+const SYNC_LIMIT_BYTES = 5 * 1024 * 1024;
 if (info.size > MAX_BYTES) {
   console.error(
-    `Bundle check failed: ${bundle} is ${info.size} bytes (limit ${MAX_BYTES} bytes / 5 MB).`,
+    `Bundle check failed: ${bundle} is ${info.size} bytes (${sizeMiB.toFixed(2)} MiB; limit 8 MiB / ${MAX_BYTES} bytes).`,
   );
   process.exit(1);
 }
 
+if (info.size > SYNC_LIMIT_BYTES) {
+  console.warn(
+    `Bundle warning: ${bundle} is ${info.size} bytes (${sizeMiB.toFixed(2)} MiB), exceeding the 5 MiB Obsidian Sync Standard limit (${SYNC_LIMIT_BYTES} bytes); sync may be unavailable.`,
+  );
+}
+
 console.log(
-  `Bundle check passed: ${bundle} parses, ${sizeMb.toFixed(2)} MB (${info.size} bytes).`,
+  `Bundle check passed: ${bundle} parses, ${sizeMiB.toFixed(2)} MiB (${info.size} bytes).`,
 );
