@@ -17,12 +17,16 @@ try {
   process.exit(1);
 }
 
-const MAX_MB = 8;
-if (sizeMb > MAX_MB) {
+// Obsidian Sync Standard plan cannot sync files larger than 5 MB; keep the
+// bundle below that limit so the plugin stays sync-compatible.
+const MAX_BYTES = 5 * 1024 * 1024;
+if (info.size > MAX_BYTES) {
   console.error(
-    `Bundle check failed: ${bundle} is ${sizeMb.toFixed(2)} MB (limit ${MAX_MB} MB).`,
+    `Bundle check failed: ${bundle} is ${info.size} bytes (limit ${MAX_BYTES} bytes / 5 MB).`,
   );
   process.exit(1);
 }
 
-console.log(`Bundle check passed: ${bundle} parses, ${sizeMb.toFixed(2)} MB.`);
+console.log(
+  `Bundle check passed: ${bundle} parses, ${sizeMb.toFixed(2)} MB (${info.size} bytes).`,
+);
