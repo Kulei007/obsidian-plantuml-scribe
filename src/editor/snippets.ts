@@ -25,6 +25,7 @@ export const KEYWORD_SNIPPETS: Record<string, string> = {
   critical: "critical ${1:condition}\n\nend",
   box: "box ${1:Group}\n\nend box",
   legend: "legend\n  ${1:Legend}\nendlegend",
+  "<style>": "<style>\n  ${1:root} {\n    ${2:FontColor #333}\n  }\n</style>",
   if: "if (${1:condition}) then (${2:yes})\n\nelse (${3:no})\n\nendif",
   while: "while (${1:condition}) is (${2:yes})\n\nendwhile",
   fork: "fork\n\nfork again\n\nend fork",
@@ -52,6 +53,11 @@ export function keywordSnippet(
     return "group ${1:Title} {\n  ${2::Action;}\n}";
   }
   return KEYWORD_SNIPPETS[keyword];
+}
+
+/** Style selector block snippet with an empty inner placeholder. */
+export function styleSelectorSnippet(selector: string): string {
+  return `${selector} {\n  \${1:}\n}`;
 }
 
 export interface ParsedSnippet {

@@ -14,6 +14,7 @@ export const KEYWORD_INFO: Record<string, TermInfo> = {
   endlegend: { zh: "图例块结束", en: "End legend block" },
   scale: { zh: "缩放比例或尺寸", en: "Scale factor or size" },
   skinparam: { zh: "设置样式参数", en: "Set a style parameter" },
+  "<style>": { zh: "样式块开始（需配 </style>）", en: "Start style block (close with </style>)" },
   sprite: { zh: "定义图标精灵", en: "Define a sprite" },
   hide: { zh: "隐藏元素（空成员/圆圈等）", en: "Hide elements (empty members, circles …)" },
   show: { zh: "显示元素", en: "Show elements" },
@@ -149,6 +150,7 @@ const COMMON_KEYWORDS = new Set([
   "endlegend",
   "scale",
   "skinparam",
+  "<style>",
   "sprite",
   "hide",
   "show",
@@ -416,6 +418,8 @@ export const SKINPARAM_INFO: Record<string, TermInfo> = {
   sequenceDividerBorderColor: { zh: "时序图：分隔条边框色", en: "Sequence: divider border" },
   sequenceNoteBackgroundColor: { zh: "时序图：注释背景色", en: "Sequence: note background" },
   sequenceNoteBorderColor: { zh: "时序图：注释边框色", en: "Sequence: note border" },
+  sequenceMessageAlign: { zh: "时序图：消息文字对齐（left/center/right）", en: "Sequence: message alignment" },
+  sequenceDividerFontStyle: { zh: "时序图：分隔条文字样式（plain/bold/italic/bold-italic）", en: "Sequence: divider font style" },
   sequenceReferenceBackgroundColor: { zh: "时序图：引用块背景色", en: "Sequence: reference background" },
   sequenceReferenceBorderColor: { zh: "时序图：引用块边框色", en: "Sequence: reference border" },
   sequenceActorBackgroundColor: { zh: "时序图：角色背景色", en: "Sequence: actor background" },
@@ -468,6 +472,27 @@ export const SKINPARAM_INFO: Record<string, TermInfo> = {
 
 export const SKINPARAM_KEYS = Object.keys(SKINPARAM_INFO);
 
+/** Bare property names accepted inside `skinparam xxx { ... }` blocks. */
+export const SKINPARAM_BLOCK_INFO: Record<string, TermInfo> = {
+  BorderColor: { zh: "边框颜色", en: "Border color" },
+  BackgroundColor: { zh: "背景颜色", en: "Background color" },
+  FontColor: { zh: "文字颜色", en: "Font color" },
+  FontName: { zh: "字体名", en: "Font name" },
+  FontSize: { zh: "字号", en: "Font size" },
+  FontStyle: {
+    zh: "文字样式（plain/bold/italic/bold-italic）",
+    en: "Font style (plain/bold/italic/bold-italic)",
+  },
+  Shadowing: { zh: "是否显示阴影（true/false）", en: "Show shadows (true/false)" },
+  RoundCorner: { zh: "圆角大小", en: "Corner rounding" },
+  LineColor: { zh: "线条颜色", en: "Line color" },
+  LineThickness: { zh: "线条粗细", en: "Line thickness" },
+  Padding: { zh: "内边距", en: "Padding" },
+  Margin: { zh: "外边距", en: "Margin" },
+};
+
+export const SKINPARAM_BLOCK_KEYS = Object.keys(SKINPARAM_BLOCK_INFO);
+
 /** Enumerated skinparam values (color keys are offered the color picker). */
 export const SKINPARAM_VALUES: Record<string, string[]> = {
   shadowing: ["true", "false"],
@@ -477,7 +502,946 @@ export const SKINPARAM_VALUES: Record<string, string[]> = {
   linetype: ["ortho", "polyline"],
   dpi: ["72", "96", "150"],
   defaultFontSize: ["12", "14", "16", "18"],
+  sequenceMessageAlign: ["left", "center", "right"],
+  sequenceDividerFontStyle: ["plain", "bold", "italic", "bold-italic"],
 };
+
+const SKINPARAM_BLOCK_VALUES: Record<string, string[]> = {
+  FontStyle: ["plain", "bold", "italic", "bold-italic"],
+  Shadowing: ["true", "false"],
+  RoundCorner: ["0", "5", "10", "15", "25", "45"],
+  FontSize: ["12", "14", "16", "18"],
+};
+
+function findCaseInsensitive<T>(
+  map: Record<string, T>,
+  key: string,
+): T | undefined {
+  if (Object.prototype.hasOwnProperty.call(map, key)) return map[key];
+  const lower = key.toLowerCase();
+  for (const candidate of Object.keys(map)) {
+    if (candidate.toLowerCase() === lower) return map[candidate];
+  }
+  return undefined;
+}
+
+export function skinparamKeyInfo(key: string): TermInfo | undefined {
+  return (
+    findCaseInsensitive(SKINPARAM_INFO, key) ??
+    findCaseInsensitive(SKINPARAM_BLOCK_INFO, key)
+  );
+}
+
+export function isKnownSkinparamKey(key: string): boolean {
+  return skinparamKeyInfo(key) !== undefined;
+}
+
+export function isSkinparamBlockKey(key: string): boolean {
+  return findCaseInsensitive(SKINPARAM_BLOCK_INFO, key) !== undefined;
+}
+
+const THICKNESS_VALUES = ["1", "2", "3", "4"];
+const PADDING_VALUES = ["0", "4", "8", "12", "16", "20"];
+const SPACING_VALUES = ["10", "20", "30", "40", "50"];
+const FONT_NAME_VALUES = [
+  "Arial",
+  "Verdana",
+  "Helvetica",
+  "Times New Roman",
+  "Courier New",
+  "sans-serif",
+  "serif",
+  "monospace",
+];
+const FONT_SIZE_VALUES = ["12", "14", "16", "18"];
+const FONT_STYLE_VALUES = ["plain", "bold", "italic", "bold-italic"];
+const ROUND_CORNER_VALUES = ["0", "5", "10", "15", "25", "45"];
+
+export function skinparamValuesFor(key: string): string[] {
+  return (
+    findCaseInsensitive(SKINPARAM_VALUES, key) ??
+    findCaseInsensitive(SKINPARAM_BLOCK_VALUES, key) ??
+    (/thickness$/i.test(key) ? THICKNESS_VALUES : undefined) ??
+    (/(?:padding|margin)$/i.test(key) ? PADDING_VALUES : undefined) ??
+    (/fontname$/i.test(key) ? FONT_NAME_VALUES : undefined) ??
+    (/fontsize$/i.test(key) ? FONT_SIZE_VALUES : undefined) ??
+    (/fontstyle$/i.test(key) ? FONT_STYLE_VALUES : undefined) ??
+    (/roundcorner$/i.test(key) ? ROUND_CORNER_VALUES : undefined) ??
+    (/(?:nodesep|ranksep)$/i.test(key) ? SPACING_VALUES : undefined) ??
+    []
+  );
+}
+
+/** `<style>` block property keys with bilingual details. */
+export const STYLE_PROPERTY_INFO: Record<string, TermInfo> = {
+  BackgroundColor: { zh: "背景色", en: "Background color" },
+  LineColor: { zh: "线条/边框颜色", en: "Line/border color" },
+  LineThickness: { zh: "线条/边框粗细", en: "Line/border thickness" },
+  FontColor: { zh: "文字颜色", en: "Text color" },
+  FontName: { zh: "字体名", en: "Font name" },
+  FontSize: { zh: "字号", en: "Font size" },
+  FontStyle: {
+    zh: "文字样式（plain/bold/italic/bold-italic）",
+    en: "Font style (plain/bold/italic/bold-italic)",
+  },
+  RoundCorner: { zh: "圆角大小", en: "Corner rounding" },
+  Shadowing: { zh: "是否显示阴影（0/1）", en: "Show shadows (0/1)" },
+  Padding: { zh: "内边距", en: "Padding" },
+  Margin: { zh: "外边距", en: "Margin" },
+  HorizontalAlignment: { zh: "水平对齐（left/center/right）", en: "Horizontal alignment (left/center/right)" },
+  VerticalAlignment: { zh: "垂直对齐（top/middle/bottom）", en: "Vertical alignment (top/middle/bottom)" },
+  TextAlignment: { zh: "文字对齐", en: "Text alignment" },
+  SequenceMessageAlign: { zh: "时序图消息对齐", en: "Sequence message alignment" },
+  MessageAlign: { zh: "消息对齐", en: "Message alignment" },
+};
+
+/** `<style>` selectors (root, diagram types, nested elements). */
+const STYLE_SELECTOR_GROUPS: Array<{
+  zh: string;
+  en: string;
+  names: string[];
+}> = [
+  {
+    zh: "文档/根元素",
+    en: "Document/root selector",
+    names: ["root", "default", "document", "title", "caption", "header", "footer", "legend"],
+  },
+  {
+    zh: "图类型选择器",
+    en: "Diagram type selector",
+    names: [
+      "activityDiagram",
+      "sequenceDiagram",
+      "classDiagram",
+      "usecaseDiagram",
+      "componentDiagram",
+      "deploymentDiagram",
+      "stateDiagram",
+      "objectDiagram",
+      "timingDiagram",
+      "mindmapDiagram",
+      "ganttDiagram",
+      "wbsDiagram",
+      "jsonDiagram",
+      "yamlDiagram",
+      "saltDiagram",
+      "nwdiagDiagram",
+      "packetdiagDiagram",
+      "chenEerDiagram",
+      "filesDiagram",
+      "gitDiagram",
+      "chartDiagram",
+    ],
+  },
+  {
+    zh: "时序图元素",
+    en: "Sequence element",
+    names: [
+      "participant",
+      "actor",
+      "boundary",
+      "control",
+      "entity",
+      "database",
+      "collections",
+      "collection",
+      "queue",
+      "lifeLine",
+      "lifeline",
+      "activation",
+      "activationBox",
+      "destroy",
+      "divider",
+      "group",
+      "reference",
+      "note",
+      "arrow",
+      "box",
+      "groupHeader",
+      "referenceHeader",
+    ],
+  },
+  {
+    zh: "类图/对象/状态/用例元素",
+    en: "Class/object/state/usecase element",
+    names: [
+      "class",
+      "interface",
+      "abstract",
+      "enum",
+      "annotation",
+      "object",
+      "map",
+      "state",
+      "stateBody",
+      "package",
+      "namespace",
+      "stereotype",
+      "visibilityIcon",
+      "private",
+      "protected",
+      "public",
+      "spot",
+      "spotAnnotation",
+      "spotInterface",
+      "spotEnum",
+      "spotProtocol",
+      "spotStruct",
+      "spotEntity",
+      "spotException",
+      "spotClass",
+      "spotAbstractClass",
+      "spotMetaClass",
+      "spotStereotype",
+      "spotDataClass",
+      "spotRecord",
+      "usecase",
+      "start",
+      "stop",
+      "end",
+      "choice",
+      "fork",
+      "join",
+      "entryPoint",
+      "exitPoint",
+      "requirement",
+      "business",
+    ],
+  },
+  {
+    zh: "组件/部署/C4 元素",
+    en: "Component/deployment/C4 element",
+    names: [
+      "component",
+      "node",
+      "artifact",
+      "cloud",
+      "database",
+      "folder",
+      "frame",
+      "storage",
+      "card",
+      "agent",
+      "rectangle",
+      "file",
+      "stack",
+      "hexagon",
+      "circle",
+      "person",
+      "system",
+      "container",
+      "containerBoundary",
+      "port",
+      "server",
+      "process",
+    ],
+  },
+  {
+    zh: "活动图元素",
+    en: "Activity element",
+    names: [
+      "activity",
+      "activityBar",
+      "action",
+      "swimlane",
+      "partition",
+      "diamond",
+      "label",
+      "delay",
+      "goto",
+      "composite",
+      "boxless",
+      "constraintArrow",
+      "description",
+      "body",
+      "element",
+    ],
+  },
+  {
+    zh: "甘特/定时/思维导图/WBS 元素",
+    en: "Gantt/timing/mindmap/WBS element",
+    names: [
+      "task",
+      "milestone",
+      "separator",
+      "closed",
+      "calendar",
+      "timeline",
+      "timegrid",
+      "day",
+      "month",
+      "year",
+      "undone",
+      "unstarted",
+      "clock",
+      "robust",
+      "concise",
+      "binary",
+      "rootNode",
+      "leafNode",
+    ],
+  },
+  {
+    zh: "JSON/YAML/Chen/图表元素",
+    en: "JSON/YAML/Chen/chart element",
+    names: [
+      "key",
+      "value",
+      "string",
+      "number",
+      "boolean",
+      "null",
+      "array",
+      "keyValue",
+      "bracket",
+      "chenAttribute",
+      "chenEntity",
+      "chenRelationship",
+      "line",
+      "area",
+      "scatter",
+      "axis",
+      "hAxis",
+      "vAxis",
+      "grid",
+    ],
+  },
+  {
+    zh: "Salt/界面元素",
+    en: "Salt/UI element",
+    names: [
+      "button",
+      "textbox",
+      "checkbox",
+      "radio",
+      "dropdown",
+      "scrollbar",
+      "table",
+      "tab",
+      "window",
+      "menu",
+      "menuBar",
+      "tree",
+      "list",
+      "icon",
+      "image",
+    ],
+  },
+  {
+    zh: "通用元素",
+    en: "Generic element",
+    names: [
+      "generic",
+      "highlight",
+      "clickable",
+      "qualified",
+      "name",
+      "newpage",
+      "verticalSeparator",
+      "mainframe",
+      "hnote",
+      "rnote",
+      "sprite",
+    ],
+  },
+];
+
+/** `<style>` selectors (root, document, diagram types, element selectors). */
+export const STYLE_SELECTOR_INFO: Record<string, TermInfo> = {};
+for (const group of STYLE_SELECTOR_GROUPS) {
+  for (const name of group.names) {
+    if (STYLE_SELECTOR_INFO[name]) continue;
+    STYLE_SELECTOR_INFO[name] = {
+      zh: `${group.zh}：${name}`,
+      en: `${group.en}: ${name}`,
+    };
+  }
+}
+
+export const STYLE_KEYWORDS = [
+  ...Object.keys(STYLE_PROPERTY_INFO),
+  ...Object.keys(STYLE_SELECTOR_INFO),
+];
+
+export const STYLE_VALUES: Record<string, string[]> = {
+  FontStyle: FONT_STYLE_VALUES,
+  HorizontalAlignment: ["left", "center", "right"],
+  VerticalAlignment: ["top", "middle", "bottom"],
+  TextAlignment: ["left", "center", "right"],
+  SequenceMessageAlign: ["left", "center", "right"],
+  MessageAlign: ["left", "center", "right"],
+  Shadowing: ["0", "1"],
+  RoundCorner: ROUND_CORNER_VALUES,
+  FontSize: FONT_SIZE_VALUES,
+  FontName: FONT_NAME_VALUES,
+  Padding: PADDING_VALUES,
+  Margin: PADDING_VALUES,
+};
+
+const STYLE_KEYWORD_LC = new Set(STYLE_KEYWORDS.map((key) => key.toLowerCase()));
+const STYLE_SELECTOR_LC = new Set(
+  Object.keys(STYLE_SELECTOR_INFO).map((key) => key.toLowerCase()),
+);
+const STYLE_PROPERTY_LC = new Set(
+  Object.keys(STYLE_PROPERTY_INFO).map((key) => key.toLowerCase()),
+);
+
+export function isStyleKeyword(key: string): boolean {
+  return STYLE_KEYWORD_LC.has(key.toLowerCase());
+}
+
+export function isStyleSelector(key: string): boolean {
+  return STYLE_SELECTOR_LC.has(key.toLowerCase());
+}
+
+export function isStyleProperty(key: string): boolean {
+  return STYLE_PROPERTY_LC.has(key.toLowerCase());
+}
+
+export function styleKeyInfo(key: string): TermInfo | undefined {
+  return (
+    findCaseInsensitive(STYLE_PROPERTY_INFO, key) ??
+    findCaseInsensitive(STYLE_SELECTOR_INFO, key)
+  );
+}
+
+export function styleValuesFor(key: string): string[] {
+  return (
+    findCaseInsensitive(STYLE_VALUES, key) ??
+    skinparamValuesFor(key)
+  );
+}
+
+export interface StyleCandidates {
+  properties: string[];
+  selectors: string[];
+}
+
+const STYLE_PROPS_BOX = [
+  "BackgroundColor",
+  "LineColor",
+  "LineThickness",
+  "FontColor",
+  "FontName",
+  "FontSize",
+  "FontStyle",
+  "RoundCorner",
+  "Shadowing",
+  "Padding",
+  "Margin",
+];
+const STYLE_PROPS_SHAPE = [
+  ...STYLE_PROPS_BOX,
+  "HorizontalAlignment",
+  "VerticalAlignment",
+  "TextAlignment",
+];
+const STYLE_PROPS_TEXT = [
+  "FontColor",
+  "FontName",
+  "FontSize",
+  "FontStyle",
+  "HorizontalAlignment",
+  "VerticalAlignment",
+  "TextAlignment",
+];
+const STYLE_PROPS_LINE = ["LineColor", "LineThickness"];
+const STYLE_PROPS_DIAGRAM = [
+  "BackgroundColor",
+  "LineColor",
+  "LineThickness",
+  "FontColor",
+  "FontName",
+  "FontSize",
+  "FontStyle",
+  "RoundCorner",
+  "Shadowing",
+  "Padding",
+  "Margin",
+  "HorizontalAlignment",
+  "VerticalAlignment",
+  "TextAlignment",
+];
+
+const STYLE_BOX_SELECTORS = [
+  "participant",
+  "actor",
+  "boundary",
+  "control",
+  "entity",
+  "collections",
+  "collection",
+  "queue",
+  "note",
+  "rnote",
+  "hnote",
+  "box",
+  "rectangle",
+  "card",
+  "agent",
+];
+const STYLE_SPOT_SELECTORS = [
+  "spot",
+  "spotAnnotation",
+  "spotInterface",
+  "spotEnum",
+  "spotProtocol",
+  "spotStruct",
+  "spotEntity",
+  "spotException",
+  "spotClass",
+  "spotAbstractClass",
+  "spotMetaClass",
+  "spotStereotype",
+  "spotDataClass",
+  "spotRecord",
+];
+const STYLE_SEQUENCE_CHILDREN = [
+  "participant",
+  "actor",
+  "boundary",
+  "control",
+  "entity",
+  "database",
+  "collections",
+  "collection",
+  "queue",
+  "lifeLine",
+  "lifeline",
+  "activation",
+  "activationBox",
+  "destroy",
+  "divider",
+  "group",
+  "groupHeader",
+  "reference",
+  "referenceHeader",
+  "note",
+  "rnote",
+  "hnote",
+  "arrow",
+  "box",
+];
+const STYLE_CLASS_CHILDREN = [
+  "class",
+  "interface",
+  "abstract",
+  "enum",
+  "annotation",
+  "object",
+  "map",
+  "state",
+  "package",
+  "namespace",
+  "stereotype",
+  "visibilityIcon",
+  "private",
+  "protected",
+  "public",
+  ...STYLE_SPOT_SELECTORS,
+  "arrow",
+  "note",
+  "element",
+  "generic",
+];
+const STYLE_ACTIVITY_CHILDREN = [
+  "activity",
+  "activityBar",
+  "action",
+  "start",
+  "stop",
+  "end",
+  "diamond",
+  "arrow",
+  "group",
+  "partition",
+  "swimlane",
+  "fork",
+  "split",
+  "note",
+  "label",
+  "delay",
+  "goto",
+  "composite",
+  "boxless",
+  "constraintArrow",
+  "description",
+  "body",
+  "element",
+  "highlight",
+];
+const STYLE_COMPONENT_CHILDREN = [
+  "component",
+  "node",
+  "artifact",
+  "cloud",
+  "database",
+  "folder",
+  "frame",
+  "storage",
+  "card",
+  "agent",
+  "rectangle",
+  "file",
+  "stack",
+  "port",
+  "interface",
+  "package",
+  "namespace",
+  "arrow",
+  "note",
+  "hexagon",
+  "circle",
+  "person",
+  "system",
+  "container",
+  "containerBoundary",
+  "server",
+  "process",
+  "generic",
+];
+
+const STYLE_CONTAINER_CANDIDATES: Record<string, StyleCandidates> = {
+  root: {
+    properties: Object.keys(STYLE_PROPERTY_INFO),
+    selectors: Object.keys(STYLE_SELECTOR_INFO),
+  },
+  default: {
+    properties: Object.keys(STYLE_PROPERTY_INFO),
+    selectors: Object.keys(STYLE_SELECTOR_INFO),
+  },
+  document: {
+    properties: Object.keys(STYLE_PROPERTY_INFO),
+    selectors: Object.keys(STYLE_SELECTOR_INFO),
+  },
+  sequenceDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: STYLE_SEQUENCE_CHILDREN,
+  },
+  classDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: STYLE_CLASS_CHILDREN,
+  },
+  activityDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: STYLE_ACTIVITY_CHILDREN,
+  },
+  componentDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: STYLE_COMPONENT_CHILDREN,
+  },
+  deploymentDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: STYLE_COMPONENT_CHILDREN,
+  },
+  usecaseDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["actor", "usecase", "rectangle", "package", "note", "arrow", "generic"],
+  },
+  objectDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["object", "map", "class", "arrow", "note", "generic"],
+  },
+  stateDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: [
+      "state",
+      "stateBody",
+      "start",
+      "stop",
+      "end",
+      "choice",
+      "fork",
+      "join",
+      "entryPoint",
+      "exitPoint",
+      "note",
+      "arrow",
+      "composite",
+      "generic",
+    ],
+  },
+  timingDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["robust", "concise", "binary", "clock", "arrow", "axis", "grid", "label", "note"],
+  },
+  mindmapDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["node", "rootNode", "leafNode", "arrow"],
+  },
+  ganttDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: [
+      "task",
+      "milestone",
+      "separator",
+      "closed",
+      "calendar",
+      "timeline",
+      "timegrid",
+      "day",
+      "month",
+      "year",
+      "undone",
+      "unstarted",
+      "delay",
+    ],
+  },
+  wbsDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["node", "rootNode", "leafNode"],
+  },
+  jsonDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["key", "value", "string", "number", "boolean", "null", "array", "keyValue", "bracket"],
+  },
+  yamlDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["key", "value", "string", "number", "boolean", "null", "array", "keyValue", "bracket"],
+  },
+  saltDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: [
+      "button",
+      "textbox",
+      "checkbox",
+      "radio",
+      "dropdown",
+      "scrollbar",
+      "table",
+      "tab",
+      "window",
+      "menu",
+      "menuBar",
+      "tree",
+      "list",
+      "icon",
+      "image",
+      "grid",
+    ],
+  },
+  nwdiagDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["node", "server", "circle", "rectangle", "component"],
+  },
+  packetdiagDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["node", "server", "rectangle", "component"],
+  },
+  chenEerDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["chenAttribute", "chenEntity", "chenRelationship"],
+  },
+  filesDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["file", "folder", "storage", "node"],
+  },
+  gitDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["node", "arrow", "label"],
+  },
+  chartDiagram: {
+    properties: STYLE_PROPS_DIAGRAM,
+    selectors: ["line", "area", "scatter", "axis", "hAxis", "vAxis", "grid"],
+  },
+};
+
+const STYLE_ELEMENT_PROPERTIES: Record<string, string[]> = {};
+const registerStyleElements = (names: string[], properties: string[]) => {
+  for (const name of names) {
+    STYLE_ELEMENT_PROPERTIES[name] = properties;
+  }
+};
+registerStyleElements(STYLE_BOX_SELECTORS, STYLE_PROPS_BOX);
+registerStyleElements(
+  [
+    "class",
+    "interface",
+    "abstract",
+    "enum",
+    "annotation",
+    "object",
+    "map",
+    "state",
+    "stateBody",
+    "package",
+    "namespace",
+    "stereotype",
+    "component",
+    "node",
+    "artifact",
+    "cloud",
+    "database",
+    "folder",
+    "frame",
+    "storage",
+    "file",
+    "stack",
+    "hexagon",
+    "circle",
+    "person",
+    "system",
+    "container",
+    "containerBoundary",
+    "port",
+    "server",
+    "process",
+    "usecase",
+    "activity",
+    "activityBar",
+    "action",
+    "swimlane",
+    "partition",
+    "diamond",
+    "delay",
+    "goto",
+    "composite",
+    "boxless",
+    "constraintArrow",
+    "body",
+    "element",
+    "requirement",
+    "business",
+    "task",
+    "milestone",
+    "separator",
+    "closed",
+    "calendar",
+    "timeline",
+    "timegrid",
+    "day",
+    "month",
+    "year",
+    "undone",
+    "unstarted",
+    "start",
+    "stop",
+    "end",
+    "choice",
+    "fork",
+    "join",
+    "entryPoint",
+    "exitPoint",
+    "clock",
+    "robust",
+    "concise",
+    "binary",
+    "rootNode",
+    "leafNode",
+    "chenAttribute",
+    "chenEntity",
+    "chenRelationship",
+    "axis",
+    "hAxis",
+    "vAxis",
+    "grid",
+    "line",
+    "area",
+    "scatter",
+    "generic",
+    "highlight",
+    "clickable",
+    "qualified",
+    "name",
+    "newpage",
+    "verticalSeparator",
+    "mainframe",
+    "key",
+    "value",
+    "string",
+    "number",
+    "boolean",
+    "null",
+    "array",
+    "keyValue",
+    "bracket",
+    "button",
+    "textbox",
+    "checkbox",
+    "radio",
+    "dropdown",
+    "scrollbar",
+    "table",
+    "tab",
+    "window",
+    "menu",
+    "menuBar",
+    "tree",
+    "list",
+    "icon",
+    "image",
+    ...STYLE_SPOT_SELECTORS,
+  ],
+  STYLE_PROPS_SHAPE,
+);
+registerStyleElements(
+  [
+    "lifeLine",
+    "lifeline",
+    "activation",
+    "activationBox",
+    "destroy",
+    "arrow",
+    "visibilityIcon",
+    "private",
+    "protected",
+    "public",
+  ],
+  STYLE_PROPS_LINE,
+);
+registerStyleElements(
+  [
+    "divider",
+    "group",
+    "groupHeader",
+    "reference",
+    "referenceHeader",
+    "label",
+    "description",
+    "title",
+    "caption",
+    "header",
+    "footer",
+    "legend",
+  ],
+  STYLE_PROPS_BOX,
+);
+registerStyleElements(
+  ["arrow", "divider", "groupHeader", "referenceHeader"],
+  STYLE_PROPS_TEXT,
+);
+registerStyleElements(
+  ["title", "caption", "header", "footer", "legend"],
+  STYLE_PROPS_SHAPE,
+);
+registerStyleElements(["arrow"], [...STYLE_PROPS_LINE, ...STYLE_PROPS_TEXT]);
+registerStyleElements(
+  ["divider", "group", "groupHeader", "reference", "referenceHeader"],
+  STYLE_PROPS_SHAPE,
+);
+
+const STYLE_DEFAULT_ELEMENT_PROPS = STYLE_PROPS_SHAPE;
+
+/**
+ * Properties and nested selectors applicable inside a selector block.
+ * Top-level `<style>` returns every selector and property; inside a leaf
+ * selector only its applicable properties are returned (no unrelated
+ * selectors or properties).
+ */
+export function styleCandidatesFor(selector: string | null): StyleCandidates {
+  if (!selector) {
+    return {
+      properties: Object.keys(STYLE_PROPERTY_INFO),
+      selectors: Object.keys(STYLE_SELECTOR_INFO),
+    };
+  }
+  const container = findCaseInsensitive(STYLE_CONTAINER_CANDIDATES, selector);
+  if (container) return container;
+  const properties =
+    findCaseInsensitive(STYLE_ELEMENT_PROPERTIES, selector) ??
+    STYLE_DEFAULT_ELEMENT_PROPS;
+  return { properties, selectors: [] };
+}
 
 export function isColorSkinparam(key: string): boolean {
   return /color|background/i.test(key);

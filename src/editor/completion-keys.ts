@@ -12,7 +12,8 @@ import type { App } from "obsidian";
 import { FloatingMenuItem, openFloatingMenu } from "./floating-menu";
 import { floatingCodeItems } from "./completion";
 import { handleSnippetTab } from "./snippets";
-import { nextLineIndent } from "./indent-rules";
+import { nextLineIndentForDoc } from "./indent-rules";
+import { t } from "../i18n";
 
 /**
  * Tab / Enter / Space / `:` completion triggers for PlantUML code.
@@ -78,9 +79,7 @@ export function createCodeCompletionKeys(
   /** Newline that keeps indentation and follows block open/close rules. */
   const insertNewlineKeepingIndent = (view: EditorView): void => {
     const pos = view.state.selection.main.from;
-    const line = view.state.doc.lineAt(pos);
-    const before = line.text.slice(0, pos - line.from);
-    const indent = nextLineIndent(before);
+    const indent = nextLineIndentForDoc(view.state.doc, pos);
     view.dispatch({
       changes: { from: pos, insert: `\n${indent}` },
       selection: { anchor: pos + 1 + indent.length },
@@ -96,7 +95,25 @@ export function createCodeCompletionKeys(
     const pos = view.state.selection.main.from;
     const items: FloatingMenuItem[] = floatingCodeItems(view, pos, app);
     if (items.length > 0) {
-      openFloatingMenu(view, pos, items, { filterable: true });
+      // A single action-only candidate (e.g. the color picker) runs directly.
+      if (items.length === 1 && items[0].run && items[0].insert === "") {
+        items[0].run(view, pos);
+        return;
+      }
+      // Value/color candidate menus accept the active item with Tab; broad
+      // keyword/selector lists keep Tab for indentation.
+      const valueDetails = new Set([
+        t("completion.skinparamValue"),
+        t("completion.colorDetail"),
+      ]);
+      const isValueMenu = items.every(
+        (item) =>
+          item.detail !== undefined && valueDetails.has(item.detail),
+      );
+      openFloatingMenu(view, pos, items, {
+        filterable: true,
+        tabApplies: isValueMenu,
+      });
     }
   };
 

@@ -2,6 +2,7 @@ import {
   Completion,
   CompletionContext,
   CompletionResult,
+  startCompletion,
 } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 import type { App } from "obsidian";
@@ -11,13 +12,23 @@ import {
   KEYWORDS,
   KEYWORD_INFO,
   PRAGMA_VALUES,
+  SKINPARAM_BLOCK_KEYS,
   SKINPARAM_KEYS,
-  SKINPARAM_VALUES,
   SPECIAL_KEYWORDS,
   STDLIB_INCLUDES,
+  STYLE_PROPERTY_INFO,
+  STYLE_SELECTOR_INFO,
   isColorSkinparam,
+  isKnownSkinparamKey,
+  isStyleKeyword,
+  isStyleProperty,
+  isStyleSelector,
   keywordsForKind,
+  skinparamValuesFor,
+  styleCandidatesFor,
+  styleValuesFor,
 } from "../analysis/plantuml-catalog";
+import { getPlantUmlBlockContext } from "../analysis/plantuml-context";
 import { findThemes } from "../analysis/plantuml-themes";
 import {
   isSupportedStdlib,
@@ -36,6 +47,7 @@ import {
   keywordDetail,
   pragmaDetail,
   skinparamDetail,
+  styleDetail,
   symbolKindLabel,
   t,
   templateLabel,
@@ -134,8 +146,8 @@ export function skinparamValueItems(
   app?: App,
 ): FloatingMenuItem[] {
   const detail = t("completion.skinparamValue");
-  const values = SKINPARAM_VALUES[key];
-  if (values) {
+  const values = skinparamValuesFor(key);
+  if (values.length > 0) {
     return values.map((value) => ({ label: value, insert: value, detail }));
   }
   if (isColorSkinparam(key) && app) {
@@ -151,6 +163,105 @@ export function skinparamValueItems(
     ];
   }
   return [];
+}
+
+export function styleValueItems(
+  key: string,
+  app?: App,
+): FloatingMenuItem[] {
+  const detail = t("completion.skinparamValue");
+  const values = styleValuesFor(key);
+  if (values.length > 0) {
+    return values.map((value) => ({ label: value, insert: value, detail }));
+  }
+  if (isColorSkinparam(key) && app) {
+    return [
+      {
+        label: t("completion.colorPickerItem"),
+        insert: "",
+        detail: t("completion.colorDetail"),
+        run: (view, pos) => {
+          openColorMenu({ app, view, pos, showManualHash: false });
+        },
+      },
+    ];
+  }
+  return [];
+}
+
+/**
+ * Inserts `selector { … }` at `pos` (aligned with the current line) and opens
+ * the style property menu inside the block.
+ */
+export function insertStyleBlock(
+  view: EditorView,
+  pos: number,
+  selector: string,
+  app?: App,
+): void {
+  const line = view.state.doc.lineAt(pos);
+  const baseIndent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
+  const innerIndent = `${baseIndent}  `;
+  const head = selector ? `${selector} {` : "{";
+  const insert = `${head}\n${innerIndent}\n${baseIndent}}`;
+  const cursor = pos + head.length + 1 + innerIndent.length;
+  const effectiveSelector =
+    selector ||
+    /^\s*([A-Za-z][\w-]*)\s*$/.exec(line.text.slice(0, pos - line.from))?.[1] ||
+    null;
+  view.dispatch({
+    changes: { from: pos, to: pos, insert },
+    selection: { anchor: cursor },
+    scrollIntoView: true,
+  });
+  view.focus();
+  openFloatingMenu(
+    view,
+    cursor,
+    styleKeywordItems(app, true, styleCandidatesFor(effectiveSelector)),
+    { tabApplies: true, filterable: true },
+  );
+}
+
+export function styleKeywordItems(
+  app?: App,
+  preferProperties = false,
+  candidates?: { properties: string[]; selectors: string[] },
+): FloatingMenuItem[] {
+  const propertyKeys =
+    candidates?.properties ?? Object.keys(STYLE_PROPERTY_INFO);
+  const selectorKeys =
+    candidates?.selectors ?? Object.keys(STYLE_SELECTOR_INFO);
+  const propertyItems: FloatingMenuItem[] = propertyKeys.map((key) => {
+    const item: FloatingMenuItem = {
+      label: key,
+      insert: `${key} `,
+      detail: styleDetail(key),
+    };
+    const values = styleValueItems(key, app);
+    if (values.length > 0) item.values = values;
+    return item;
+  });
+  const selectorItems: FloatingMenuItem[] = selectorKeys.map((key) => ({
+    label: key,
+    insert: key,
+    detail: styleDetail(key),
+    run: (view, pos) => insertStyleBlock(view, pos, key, app),
+  }));
+  return preferProperties
+    ? [...propertyItems, ...selectorItems]
+    : [...selectorItems, ...propertyItems];
+}
+
+function styleBlockOpenerItems(app?: App): FloatingMenuItem[] {
+  return [
+    {
+      label: "{",
+      insert: "{",
+      detail: t("completion.styleBlock"),
+      run: (view, pos) => insertStyleBlock(view, pos, "", app),
+    },
+  ];
 }
 
 export function skinparamKeyItems(app?: App): FloatingMenuItem[] {
@@ -333,6 +444,33 @@ export function floatingCodeItems(
   }
   const fenceCode = lines.join("\n");
   const kind = classifyPlantUml(fenceCode);
+
+  const relativeLine = line.number - 1 - fence.contentStartLine;
+  const blockCtx = getPlantUmlBlockContext(lines, relativeLine);
+  if (blockCtx.inStyleBlock) {
+    const lineBefore = line.text.slice(
+      prefix.length,
+      Math.max(prefix.length, pos - line.from),
+    );
+    const styleLine = /^\s*([A-Za-z][\w-]*)\s+(.*)$/.exec(lineBefore);
+    if (styleLine) {
+      const key = styleLine[1];
+      const rest = styleLine[2];
+      if (isStyleSelector(key) && rest.trim() === "") {
+        return styleBlockOpenerItems(app);
+      }
+      if (/^[\w-]*$/.test(rest.trim())) {
+        const values = styleValueItems(key, app);
+        if (values.length > 0) return values;
+      }
+    }
+    const candidates = styleCandidatesFor(blockCtx.styleSelector);
+    return styleKeywordItems(
+      app,
+      blockCtx.styleSelector !== null,
+      candidates,
+    );
+  }
 
   const items: FloatingMenuItem[] = [];
   const keywordNames = new Set([...KEYWORDS, ...DIRECTIVES]);
@@ -517,10 +655,92 @@ function nameOptions(
   });
 }
 
+function reopenCompletion(view: EditorView): void {
+  window.setTimeout(() => {
+    if (view.dom.isConnected && view.hasFocus) startCompletion(view);
+  }, 0);
+}
+
+function styleSelectorCompletion(key: string): Completion {
+  return {
+    label: key,
+    type: "property",
+    detail: styleDetail(key),
+    apply: (view, _completion, from, to) => {
+      const line = view.state.doc.lineAt(from);
+      const baseIndent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
+      const innerIndent = `${baseIndent}  `;
+      const head = `${key} {`;
+      const insert = `${head}\n${innerIndent}\n${baseIndent}}`;
+      const cursor = from + head.length + 1 + innerIndent.length;
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: cursor },
+        scrollIntoView: true,
+      });
+      view.focus();
+      reopenCompletion(view);
+    },
+  };
+}
+
+function stylePropertyCompletion(key: string, app?: App): Completion {
+  return {
+    label: key,
+    type: "property",
+    detail: styleDetail(key),
+    apply: (view, _completion, from, to) => {
+      const insert = `${key} `;
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: from + insert.length },
+        scrollIntoView: true,
+      });
+      view.focus();
+      if (styleValuesFor(key).length > 0) {
+        reopenCompletion(view);
+      } else if (isColorSkinparam(key) && app) {
+        window.setTimeout(() => {
+          if (view.dom.isConnected && view.hasFocus) {
+            openColorMenu({
+              app,
+              view,
+              pos: from + insert.length,
+              showManualHash: false,
+            });
+          }
+        }, 0);
+      }
+    },
+  };
+}
+
+function styleBlockOpenerCompletion(): Completion {
+  return {
+    label: "{",
+    type: "property",
+    detail: t("completion.styleBlock"),
+    apply: (view, _completion, from, to) => {
+      const line = view.state.doc.lineAt(from);
+      const baseIndent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
+      const innerIndent = `${baseIndent}  `;
+      const insert = `{\n${innerIndent}\n${baseIndent}}`;
+      const cursor = from + 2 + innerIndent.length;
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: cursor },
+        scrollIntoView: true,
+      });
+      view.focus();
+      reopenCompletion(view);
+    },
+  };
+}
+
 /**
  * CM6 completion source for the `.puml` view. Context-aware for
- * `!theme` / `skinparam` / `!pragma` / `!include` and falls back to
- * keywords, directives, arrows, symbols and templates.
+ * `!theme` / `skinparam` / `!pragma` / `!include` / `<style>` and falls back
+ * to keywords, directives, arrows, symbols and templates.
  */
 export function completePlantUml(
   context: CompletionContext,
@@ -596,6 +816,79 @@ export function completePlantUml(
     };
   }
 
+  const priorLines: string[] = [];
+  for (let i = 1; i < line.number; i++) priorLines.push(doc.line(i).text);
+  const blockCtx = getPlantUmlBlockContext(priorLines, priorLines.length);
+
+  if (blockCtx.inStyleBlock) {
+    const styleValueContext = /^\s*([A-Za-z][\w-]*)\s+([\w-]*)$/.exec(before);
+    if (styleValueContext) {
+      const key = styleValueContext[1];
+      const prefix = styleValueContext[2];
+      if (isStyleSelector(key) && prefix === "") {
+        return {
+          from: context.pos,
+          options: [styleBlockOpenerCompletion()],
+          validFor: /^\{?$/,
+        };
+      }
+      if (isStyleProperty(key)) {
+        const values = styleValuesFor(key);
+        if (values.length > 0) {
+          return {
+            from: context.pos - prefix.length,
+            options: values.map((value) => ({
+              label: value,
+              type: "constant",
+              detail: t("completion.skinparamValue"),
+            })),
+            validFor: /^[\w-]*$/,
+          };
+        }
+        if (isColorSkinparam(key)) {
+          return {
+            from: context.pos - prefix.length,
+            options: [
+              {
+                label: t("completion.colorPickerItem"),
+                type: "constant",
+                detail: t("completion.colorDetail"),
+                apply: (view) => {
+                  if (app) {
+                    openColorMenu({
+                      app,
+                      view,
+                      pos: view.state.selection.main.from,
+                      showManualHash: false,
+                    });
+                  }
+                },
+              },
+            ],
+            validFor: /^[\w-]*$/,
+          };
+        }
+      }
+    }
+    const stylePrefix = /[\w-]*$/.exec(before)?.[0] ?? "";
+    if (!stylePrefix && !context.explicit) return null;
+    const candidates = styleCandidatesFor(blockCtx.styleSelector);
+    const propertyOptions = candidates.properties.map((key) =>
+      stylePropertyCompletion(key, app),
+    );
+    const selectorOptions = candidates.selectors.map((key) =>
+      styleSelectorCompletion(key),
+    );
+    const preferProperties = blockCtx.styleSelector !== null;
+    return {
+      from: context.pos - stylePrefix.length,
+      options: preferProperties
+        ? [...propertyOptions, ...selectorOptions]
+        : [...selectorOptions, ...propertyOptions],
+      validFor: /^[\w-]*$/,
+    };
+  }
+
   const skinparamContext = /^\s*skinparam\s+(\w*)$/.exec(before);
   if (skinparamContext) {
     const prefix = skinparamContext[1];
@@ -614,7 +907,7 @@ export function completePlantUml(
   if (skinparamValueContext) {
     const key = skinparamValueContext[1];
     const prefix = skinparamValueContext[2];
-    const values = SKINPARAM_VALUES[key] ?? [];
+    const values = skinparamValuesFor(key);
     if (values.length > 0) {
       return {
         from: context.pos - prefix.length,
@@ -627,6 +920,43 @@ export function completePlantUml(
       };
     }
     return null;
+  }
+
+  if (blockCtx.skinparamBlock !== null) {
+    const blockValueContext = /^\s*([A-Za-z][\w-]*)\s+([\w-]*)$/.exec(before);
+    if (blockValueContext) {
+      const key = blockValueContext[1];
+      const prefix = blockValueContext[2];
+      if (isKnownSkinparamKey(key) || isStyleKeyword(key)) {
+        const values = skinparamValuesFor(key);
+        if (values.length > 0) {
+          return {
+            from: context.pos - prefix.length,
+            options: values.map((value) => ({
+              label: value,
+              type: "constant",
+              detail: t("completion.skinparamValue"),
+            })),
+            validFor: /^[\w-]*$/,
+          };
+        }
+      }
+    }
+    const blockKeyMatch = /^\s*([A-Za-z_][\w-]*)?$/.exec(before);
+    if (blockKeyMatch) {
+      const prefix = blockKeyMatch[1] ?? "";
+      if (prefix || context.explicit) {
+        return {
+          from: context.pos - prefix.length,
+          options: SKINPARAM_BLOCK_KEYS.map((key) => ({
+            label: key,
+            type: "property",
+            detail: skinparamDetail(key),
+          })),
+          validFor: /^\w*$/,
+        };
+      }
+    }
   }
 
   const kind = classifyPlantUml(context.state.doc.toString());

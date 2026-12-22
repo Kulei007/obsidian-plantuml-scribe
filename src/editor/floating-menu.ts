@@ -141,8 +141,17 @@ export function openFloatingMenu(
     });
     view.focus();
     // Chaining: a key with known values immediately offers its value candidates.
+    // A single action-only candidate (the color picker) opens directly.
     if (item.values && item.values.length > 0) {
-      openFloatingMenu(view, anchor, item.values, { tabApplies: true });
+      if (
+        item.values.length === 1 &&
+        item.values[0].run &&
+        item.values[0].insert === ""
+      ) {
+        item.values[0].run(view, anchor);
+      } else {
+        openFloatingMenu(view, anchor, item.values, { tabApplies: true });
+      }
     }
   };
 

@@ -1037,6 +1037,10 @@
   color: var(--text-warning);
 }
 
+.ps-value {
+  color: var(--text-warning);
+}
+
 .ps-arrow {
   color: var(--text-warning);
 }
@@ -1088,7 +1092,11 @@
 
 
 /* Fullscreen button on rendered Markdown blocks and ![[*.puml]] embeds. */
-.ps-fullscreen-btn {
+/* Higher specificity than Obsidian's `button:not(.clickable-icon)` base and
+   hover rules so the light button look (and icon color) stays intact. The
+   dark glass buttons live in .ps-fs-actions (fullscreen HUD). */
+.ps-block > button.ps-fullscreen-btn,
+.ps-embed > button.ps-fullscreen-btn {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -1098,14 +1106,13 @@
   padding: 0;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid var(--background-modifier-border);
   border-radius: 10px;
-  background: rgba(18, 18, 22, 0.62);
-  -webkit-backdrop-filter: blur(12px) saturate(1.3);
-  backdrop-filter: blur(12px) saturate(1.3);
-  color: #fff;
+  background: var(--interactive-normal);
+  background-color: var(--interactive-normal);
+  color: var(--text-color);
   cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--input-shadow);
   opacity: 0;
   transform: translateY(-6px) scale(0.94);
   pointer-events: none;
@@ -1115,29 +1122,35 @@
     background 0.15s ease,
     box-shadow 0.15s ease;
 }
-.ps-block:hover .ps-fullscreen-btn,
-.ps-block:focus-within .ps-fullscreen-btn,
-.ps-embed:hover .ps-fullscreen-btn,
-.ps-embed:focus-within .ps-fullscreen-btn,
-.ps-fullscreen-btn:focus-visible {
+.ps-block:hover > button.ps-fullscreen-btn,
+.ps-block:focus-within > button.ps-fullscreen-btn,
+.ps-embed:hover > button.ps-fullscreen-btn,
+.ps-embed:focus-within > button.ps-fullscreen-btn,
+button.ps-fullscreen-btn:focus-visible {
   opacity: 1;
   transform: translateY(0) scale(1);
   pointer-events: auto;
 }
-.ps-fullscreen-btn:hover {
-  background: rgba(34, 34, 42, 0.86);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+.ps-block > button.ps-fullscreen-btn:hover,
+.ps-embed > button.ps-fullscreen-btn:hover {
+  background: var(--interactive-hover);
+  background-color: var(--interactive-hover);
+  color: var(--text-color);
+  box-shadow: var(--input-shadow-hover);
 }
-.ps-fullscreen-btn:active {
+.ps-block > button.ps-fullscreen-btn:active,
+.ps-embed > button.ps-fullscreen-btn:active {
   transform: scale(0.93);
 }
-.ps-fullscreen-btn svg {
+.ps-block > button.ps-fullscreen-btn svg,
+.ps-embed > button.ps-fullscreen-btn svg {
   width: 16px;
   height: 16px;
   display: block;
 }
 @media (hover: none) {
-  .ps-fullscreen-btn {
+  .ps-block > button.ps-fullscreen-btn,
+  .ps-embed > button.ps-fullscreen-btn {
     opacity: 1;
     transform: none;
     pointer-events: auto;
@@ -1145,8 +1158,8 @@
 }
 
 /* Leave room for Obsidian's </> edit-block button in Live Preview. */
-.markdown-source-view .cm-embed-block .ps-fullscreen-btn,
-.markdown-source-view .ps-embed .ps-fullscreen-btn {
+.markdown-source-view .cm-embed-block button.ps-fullscreen-btn,
+.markdown-source-view .ps-embed button.ps-fullscreen-btn {
   top: var(--size-2-2, 4px);
   right: var(--size-4-10, 40px);
 }
@@ -1154,6 +1167,13 @@
 /* Fullscreen lightbox for rendered diagrams. */
 body.ps-fs-lock {
   overflow: hidden;
+}
+/* Keep dialogs opened from fullscreen (e.g. export) and notices above it. */
+body.ps-fs-lock .modal-container {
+  z-index: 10000;
+}
+body.ps-fs-lock .notice-container {
+  z-index: 10001;
 }
 .ps-fs-lb {
   position: fixed;
@@ -1272,7 +1292,7 @@ body.ps-fs-lock {
   gap: 8px;
   pointer-events: auto;
 }
-.ps-fs-btn {
+.ps-fs-actions button.ps-fs-btn {
   width: 38px;
   height: 38px;
   padding: 0;
@@ -1281,6 +1301,7 @@ body.ps-fs-lock {
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 10px;
   background: rgba(18, 18, 22, 0.62);
+  background-color: rgba(18, 18, 22, 0.62);
   -webkit-backdrop-filter: blur(12px) saturate(1.3);
   backdrop-filter: blur(12px) saturate(1.3);
   color: #fff;
@@ -1291,18 +1312,21 @@ body.ps-fs-lock {
     transform 0.15s ease,
     box-shadow 0.15s ease;
 }
-.ps-fs-btn:hover {
+.ps-fs-actions button.ps-fs-btn:hover {
   background: rgba(34, 34, 42, 0.86);
+  background-color: rgba(34, 34, 42, 0.86);
+  color: #fff;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
-.ps-fs-btn:active {
+.ps-fs-actions button.ps-fs-btn:active {
   transform: scale(0.94);
 }
-.ps-fs-btn:focus-visible {
+.ps-fs-actions button.ps-fs-btn:focus-visible {
   outline: 2px solid #8b7cf6;
   outline-offset: 2px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
-.ps-fs-btn svg {
+.ps-fs-actions button.ps-fs-btn svg {
   width: 18px;
   height: 18px;
   display: block;

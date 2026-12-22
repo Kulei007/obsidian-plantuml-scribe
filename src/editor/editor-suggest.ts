@@ -16,11 +16,21 @@ import {
   DIRECTIVES,
   KEYWORDS,
   PRAGMA_VALUES,
+  SKINPARAM_BLOCK_KEYS,
   SKINPARAM_KEYS,
-  SKINPARAM_VALUES,
   STDLIB_INCLUDES,
+  isKnownSkinparamKey,
+  isStyleKeyword,
+  isStyleSelector,
   keywordsForKind,
+  skinparamValuesFor,
+  styleCandidatesFor,
+  styleValuesFor,
 } from "../analysis/plantuml-catalog";
+import {
+  getPlantUmlBlockContext,
+  type PlantUmlBlockContext,
+} from "../analysis/plantuml-context";
 import { findThemes } from "../analysis/plantuml-themes";
 import { isSupportedStdlib, stdlibTargetLib } from "../stdlib/data";
 import {
@@ -38,6 +48,8 @@ import {
   pragmaItems,
   skinparamKeyItems,
   stdlibIncludeItems,
+  styleKeywordItems,
+  styleValueItems,
   themeMenuItems,
 } from "./completion";
 import {
@@ -52,6 +64,7 @@ import {
   parseSnippetTemplate,
   setActiveSnippet,
   snippetPositions,
+  styleSelectorSnippet,
   withLineAffinity,
 } from "./snippets";
 import {
@@ -61,6 +74,7 @@ import {
   keywordDetail,
   pragmaDetail,
   skinparamDetail,
+  styleDetail,
   symbolKindLabel,
   t,
   templateLabel,
@@ -85,7 +99,11 @@ type SuggestionCategory =
   | "pragma"
   | "include"
   | "skinparamKey"
-  | "skinparamValue";
+  | "skinparamValue"
+  | "skinparamBlockKey"
+  | "skinparamBlockValue"
+  | "styleKeyword"
+  | "styleValue";
 
 const TRIGGER_WORD_RE = /([A-Za-z_@!<][\w/<>.-]*)$/;
 const FENCE_CACHE_TTL_MS = 1000;
@@ -187,13 +205,57 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       .replace(/^(?:[ \t]*>[ \t]?)*/, "");
   }
 
+  private blockContextFor(
+    context: EditorSuggestContext,
+  ): PlantUmlBlockContext {
+    const fence = this.findEnclosingFence(
+      context.editor,
+      context.file,
+      context.start.line,
+    );
+    if (!fence) {
+      return {
+        inStyleBlock: false,
+        styleBraceDepth: 0,
+        styleSelector: null,
+        skinparamBlock: null,
+      };
+    }
+    const lines: string[] = [];
+    for (let i = fence.contentStartLine; i < context.start.line; i++) {
+      lines.push(
+        stripQuotePrefix(context.editor.getLine(i), fence.quoteDepth).rest,
+      );
+    }
+    return getPlantUmlBlockContext(lines, lines.length);
+  }
+
   private categoryFor(context: EditorSuggestContext): SuggestionCategory {
     const beforeWord = this.lineBeforeWord(context);
+    const blockCtx = this.blockContextFor(context);
+    if (blockCtx.inStyleBlock) {
+      const styleValue = /^\s*([A-Za-z][\w-]*)\s+$/.exec(beforeWord);
+      if (styleValue && styleValuesFor(styleValue[1]).length > 0) {
+        return "styleValue";
+      }
+      return "styleKeyword";
+    }
     if (/^\s*!theme\s+$/i.test(beforeWord)) return "theme";
     if (/^\s*!pragma\s+$/i.test(beforeWord)) return "pragma";
     if (/^\s*!include(?:_once|_many)?\s+$/i.test(beforeWord)) return "include";
     if (/^\s*skinparam\s+$/i.test(beforeWord)) return "skinparamKey";
     if (/^\s*skinparam\s+\w+\s+$/i.test(beforeWord)) return "skinparamValue";
+    if (blockCtx.skinparamBlock !== null) {
+      const blockValue = /^\s*([A-Za-z][\w-]*)\s+$/.exec(beforeWord);
+      if (
+        blockValue &&
+        (isKnownSkinparamKey(blockValue[1]) ||
+          isStyleKeyword(blockValue[1]))
+      ) {
+        return "skinparamBlockValue";
+      }
+      if (/^\s*$/.test(beforeWord)) return "skinparamBlockKey";
+    }
     return "general";
   }
 
@@ -320,11 +382,15 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       );
     }
 
-    if (category === "skinparamValue") {
+    if (category === "skinparamValue" || category === "skinparamBlockValue") {
       const beforeWord = this.lineBeforeWord(context);
-      const keyMatch = /^\s*skinparam\s+(\w+)\s+$/i.exec(beforeWord);
+      const keyMatch = (
+        category === "skinparamBlockValue"
+          ? /^\s*([A-Za-z][\w-]*)\s+$/
+          : /^\s*skinparam\s+(\w+)\s+$/i
+      ).exec(beforeWord);
       const key = keyMatch?.[1] ?? "";
-      const values = SKINPARAM_VALUES[key] ?? [];
+      const values = skinparamValuesFor(key);
       return this.rank(
         values.map((value, index) => ({
           label: value,
@@ -335,6 +401,61 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
         })),
         context.query,
       );
+    }
+
+    if (category === "skinparamBlockKey") {
+      return this.rank(
+        SKINPARAM_BLOCK_KEYS.map((key, index) => ({
+          label: key,
+          detail: skinparamDetail(key),
+          matchText: key.toLowerCase(),
+          priority: 0,
+          order: index,
+        })),
+        context.query,
+      );
+    }
+
+    if (category === "styleValue") {
+      const beforeWord = this.lineBeforeWord(context);
+      const keyMatch = /^\s*([A-Za-z][\w-]*)\s+$/.exec(beforeWord);
+      const values = keyMatch ? styleValuesFor(keyMatch[1]) : [];
+      return this.rank(
+        values.map((value, index) => ({
+          label: value,
+          detail: t("completion.skinparamValue"),
+          matchText: value.toLowerCase(),
+          priority: 0,
+          order: index,
+        })),
+        context.query,
+      );
+    }
+
+    if (category === "styleKeyword") {
+      const blockCtx = this.blockContextFor(context);
+      const candidates = styleCandidatesFor(blockCtx.styleSelector);
+      const preferProperties = blockCtx.styleSelector !== null;
+      const selectors: PlantUmlSuggestion[] = candidates.selectors.map(
+        (key, index) => ({
+          label: key,
+          detail: styleDetail(key),
+          snippet: styleSelectorSnippet(key),
+          matchText: key.toLowerCase(),
+          priority: preferProperties ? 1 : 0,
+          order: index,
+        }),
+      );
+      const properties: PlantUmlSuggestion[] = candidates.properties.map(
+        (key, index) => ({
+          label: key,
+          detail: styleDetail(key),
+          matchText: key.toLowerCase(),
+          priority: preferProperties ? 0 : 1,
+          order: index,
+        }),
+      );
+      return this.rank([...selectors, ...properties], context.query);
     }
 
     const before = this.lineBeforeWord(context);
@@ -428,7 +549,7 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     if (!context) return;
 
     const category = this.categoryFor(context);
-    if (category !== "general") {
+    if (category !== "general" && category !== "styleKeyword") {
       context.editor.replaceRange(value.label, context.start, context.end);
       return;
     }
@@ -468,8 +589,63 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       return line.from + caret.ch;
     };
 
-    // Chained keyword flows (the Markdown side drives them through the
+    // Word-chained keyword flows (the Markdown side drives them through the
     // editor API + the plugin's floating menus).
+    if (category === "styleKeyword") {
+      if (value.snippet) {
+        const lineText = context.editor.getLine(context.start.line) ?? "";
+        const parsed = parseSnippetTemplate(
+          withLineAffinity(value.snippet, lineText),
+        );
+        context.editor.replaceRange(parsed.text, context.start, context.end);
+        const slots = snippetPositions(context.start, parsed);
+        setActiveSnippet(slots, view);
+        if (slots[0]) {
+          const caret = {
+            line: slots[0].line,
+            ch: slots[0].ch,
+          };
+          context.editor.setSelection(caret, caret);
+          if (view) {
+            const docLine = view.state.doc.line(
+              Math.min(slots[0].line + 1, view.state.doc.lines),
+            );
+            const pos = docLine.from + slots[0].ch;
+            openFloatingMenu(
+              view,
+              pos,
+              styleKeywordItems(
+                this.plugin.app,
+                true,
+                styleCandidatesFor(value.label),
+              ),
+              { tabApplies: true, filterable: true },
+            );
+          }
+        }
+        return;
+      }
+      if (isStyleSelector(value.label)) {
+        const lineText = context.editor.getLine(context.start.line) ?? "";
+        const parsed = parseSnippetTemplate(
+          withLineAffinity(styleSelectorSnippet(value.label), lineText),
+        );
+        context.editor.replaceRange(parsed.text, context.start, context.end);
+        return;
+      }
+      const pos = caretAfter(`${value.label} `);
+      if (pos !== null) {
+        const items = styleValueItems(value.label, this.plugin.app);
+        if (items.length > 0) {
+          if (items.length === 1 && items[0].run && items[0].insert === "") {
+            items[0].run(view!, pos);
+          } else {
+            openFloatingMenu(view!, pos, items, { tabApplies: true });
+          }
+        }
+      }
+      return;
+    }
     if (value.label === "note") {
       const pos = caretAfter("note ");
       if (pos !== null) {

@@ -5,7 +5,8 @@ import {
   DIRECTIVE_INFO,
   KEYWORD_INFO,
   PRAGMA_VALUES,
-  SKINPARAM_INFO,
+  skinparamKeyInfo,
+  styleKeyInfo,
   type TermInfo,
 } from "./analysis/plantuml-catalog";
 
@@ -98,6 +99,7 @@ const EN = {
   "completion.directiveDetail": "Preprocessor directive",
   "completion.skinparamKey": "Skinparam key",
   "completion.skinparamValue": "Skinparam value",
+  "completion.styleBlock": "Style block { }",
   "completion.themeDetail": "PlantUML theme",
   "completion.pragmaValue": "Pragma value",
   "completion.includeStdlib": "Standard library (not enabled)",
@@ -277,6 +279,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "completion.directiveDetail": "预处理指令",
   "completion.skinparamKey": "skinparam 参数",
   "completion.skinparamValue": "skinparam 取值",
+  "completion.styleBlock": "样式块 { }",
   "completion.themeDetail": "PlantUML 主题",
   "completion.pragmaValue": "pragma 取值",
   "completion.includeStdlib": "标准库（当前未启用）",
@@ -418,7 +421,11 @@ export function directiveDetail(directive: string): string {
 }
 
 export function skinparamDetail(key: string): string {
-  return localize(SKINPARAM_INFO[key], key);
+  return localize(skinparamKeyInfo(key), key);
+}
+
+export function styleDetail(key: string): string {
+  return localize(styleKeyInfo(key) ?? skinparamKeyInfo(key), key);
 }
 
 export function pragmaDetail(value: string): string {

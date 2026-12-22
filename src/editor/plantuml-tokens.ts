@@ -10,7 +10,13 @@ import {
   ARROWS,
   DIRECTIVES,
   KEYWORDS,
+  SKINPARAM_BLOCK_KEYS,
   SKINPARAM_KEYS,
+  SKINPARAM_VALUES,
+  STYLE_KEYWORDS,
+  STYLE_VALUES,
+  isKnownSkinparamKey,
+  isStyleKeyword,
 } from "../analysis/plantuml-catalog";
 
 export type TokenType =
@@ -24,7 +30,8 @@ export type TokenType =
   | "stereotype"
   | "color"
   | "number"
-  | "creole";
+  | "creole"
+  | "value";
 
 export interface PlantUmlToken {
   from: number;
@@ -44,6 +51,7 @@ export const TOKEN_CSS_CLASS: Record<TokenType, string> = {
   color: "ps-color",
   number: "ps-number",
   creole: "ps-nontext",
+  value: "ps-value",
 };
 
 function escapeRe(value: string): string {
@@ -55,14 +63,39 @@ const ARROW_PATTERN = [...ARROWS]
   .map(escapeRe)
   .join("|");
 
-const KEYWORD_PATTERN = [...new Set([...KEYWORDS, ...SKINPARAM_KEYS, ...DIRECTIVES.map((d) => d.slice(1))])]
+const KEYWORD_PATTERN = [
+  ...new Set([
+    ...KEYWORDS,
+    ...SKINPARAM_KEYS,
+    ...SKINPARAM_BLOCK_KEYS,
+    ...DIRECTIVES.map((d) => d.slice(1)),
+  ]),
+]
   .filter((word) => !word.startsWith("!"))
   .sort((a, b) => b.length - a.length)
   .map((word) => escapeRe(word).replace(/\s+/g, "\\s+"))
   .join("|");
 
-const MASTER_RE = new RegExp(
-  [
+const STYLE_KEYWORD_PATTERN = [
+  ...new Set([...STYLE_KEYWORDS, ...SKINPARAM_BLOCK_KEYS]),
+]
+  .sort((a, b) => b.length - a.length)
+  .map((word) => escapeRe(word).replace(/\s+/g, "\\s+"))
+  .join("|");
+
+const STYLE_VALUE_PATTERN = [
+  ...new Set([
+    ...Object.values(STYLE_VALUES).flat(),
+    ...Object.values(SKINPARAM_VALUES).flat(),
+  ]),
+]
+  .filter((value) => /^[A-Za-z][\w-]*$/.test(value))
+  .sort((a, b) => b.length - a.length)
+  .map(escapeRe)
+  .join("|");
+
+function buildMasterRe(styleMode: boolean): RegExp {
+  const parts = [
     `(?<string>"(?:[^"\\\\]|\\\\.)*")`,
     `(?<stereotype><<[^<>\\n]+>>)`,
     `(?<creole><\\/?(?:b|i|u|s|w|sub|sup|code|color|back|size|font|img|r|latex)(?::[^<>\\n]*)?\\s*\\/?>)`,
@@ -72,11 +105,23 @@ const MASTER_RE = new RegExp(
     `(?<header>@(?:start|end)[A-Za-z]+)`,
     `(?<divider>==[^=\\n]*==)`,
     `(?<arrow>${ARROW_PATTERN})`,
+  ];
+  if (styleMode) {
+    parts.push(
+      `(?<styleTag><\\/?style\\b[^>]*>)`,
+      `(?<styleKeyword>(?<![\\w-])(?:${STYLE_KEYWORD_PATTERN})(?![\\w-]))`,
+      `(?<styleValue>(?<![\\w-])(?:${STYLE_VALUE_PATTERN})(?![\\w-]))`,
+    );
+  }
+  parts.push(
     `(?<keyword>(?<![\\w-])(?:${KEYWORD_PATTERN})(?![\\w-]))`,
     `(?<number>\\b\\d+(?:\\.\\d+)?\\b)`,
-  ].join("|"),
-  "gi",
-);
+  );
+  return new RegExp(parts.join("|"), "gi");
+}
+
+const MASTER_RE = buildMasterRe(false);
+const STYLE_MASTER_RE = buildMasterRe(true);
 
 export interface CommentScan {
   inBlock: boolean;
@@ -155,15 +200,59 @@ function tokenTypeOf(groups: Record<string, string | undefined>): TokenType | nu
   if (groups.header !== undefined) return "header";
   if (groups.divider !== undefined) return "divider";
   if (groups.arrow !== undefined) return "arrow";
+  if (groups.styleTag !== undefined) return "keyword";
+  if (groups.styleKeyword !== undefined) return "keyword";
+  if (groups.styleValue !== undefined) return "value";
   if (groups.keyword !== undefined) return "keyword";
   if (groups.number !== undefined) return "number";
   return null;
 }
 
+/** Highlights skinparam / style values as `value` tokens. */
+function appendValueTokens(
+  line: string,
+  comments: Array<[number, number]>,
+  tokens: PlantUmlToken[],
+): void {
+  if (!line.trim()) return;
+  const chars = line.split("");
+  for (const [from, to] of comments) {
+    for (let i = Math.max(0, from); i < to && i < chars.length; i++) {
+      chars[i] = " ";
+    }
+  }
+  const masked = chars.join("");
+  let valueStart = -1;
+  const command = /^\s*skinparam\s+([A-Za-z][\w-]*)\s+(\S.*)$/i.exec(masked);
+  if (command) {
+    valueStart = command[0].length - command[2].length;
+  } else {
+    const assignment = /^\s*([A-Za-z][\w-]*)\s+(\S.*)$/.exec(masked);
+    if (assignment) {
+      const key = assignment[1];
+      if (isKnownSkinparamKey(key) || isStyleKeyword(key)) {
+        valueStart = assignment[0].length - assignment[2].length;
+      }
+    }
+  }
+  if (valueStart < 0) return;
+
+  const wordRe = /[A-Za-z][\w-]*/g;
+  const valueText = masked.slice(valueStart);
+  let match: RegExpExecArray | null;
+  while ((match = wordRe.exec(valueText)) !== null) {
+    const from = valueStart + match.index;
+    const to = from + match[0].length;
+    if (tokens.some((token) => token.from < to && token.to > from)) continue;
+    tokens.push({ from, to, type: "value" });
+  }
+}
+
 export function tokenizePlantUmlLine(
   line: string,
   inBlockComment: boolean,
-): { tokens: PlantUmlToken[]; inBlockComment: boolean } {
+  inStyleBlock = false,
+): { tokens: PlantUmlToken[]; inBlockComment: boolean; inStyleBlock: boolean } {
   const scan = scanLineComments(line, inBlockComment);
   const tokens: PlantUmlToken[] = [];
 
@@ -171,13 +260,16 @@ export function tokenizePlantUmlLine(
     if (to > from) tokens.push({ from, to, type: "comment" });
   }
 
+  const styleLine = inStyleBlock || /<\/?style\b/i.test(line);
+  const masterRe = styleLine ? STYLE_MASTER_RE : MASTER_RE;
+
   for (const [rangeFrom, rangeTo] of scan.codeRanges) {
     const slice = line.slice(rangeFrom, rangeTo);
-    MASTER_RE.lastIndex = 0;
+    masterRe.lastIndex = 0;
     let match: RegExpExecArray | null;
-    while ((match = MASTER_RE.exec(slice)) !== null) {
+    while ((match = masterRe.exec(slice)) !== null) {
       if (match[0].length === 0) {
-        MASTER_RE.lastIndex++;
+        masterRe.lastIndex++;
         continue;
       }
       const type = tokenTypeOf(match.groups ?? {});
@@ -191,8 +283,21 @@ export function tokenizePlantUmlLine(
     }
   }
 
+  appendValueTokens(line, scan.comments, tokens);
   tokens.sort((a, b) => a.from - b.from || a.to - b.to);
-  return { tokens, inBlockComment: scan.inBlock };
+
+  let nextStyleBlock = inStyleBlock;
+  const tagRe = /<\/?style\b[^>]*>/gi;
+  let tagMatch: RegExpExecArray | null;
+  while ((tagMatch = tagRe.exec(line)) !== null) {
+    nextStyleBlock = !/^<\//.test(tagMatch[0]);
+  }
+
+  return {
+    tokens,
+    inBlockComment: scan.inBlock,
+    inStyleBlock: nextStyleBlock,
+  };
 }
 
 /** Tokenizes a whole PlantUML snippet (each token has document offsets). */
@@ -201,9 +306,11 @@ export function tokenizePlantUml(code: string): PlantUmlToken[] {
   const lines = code.split("\n");
   let offset = 0;
   let inBlock = false;
+  let inStyle = false;
   for (const line of lines) {
-    const result = tokenizePlantUmlLine(line, inBlock);
+    const result = tokenizePlantUmlLine(line, inBlock, inStyle);
     inBlock = result.inBlockComment;
+    inStyle = result.inStyleBlock;
     for (const token of result.tokens) {
       tokens.push({
         from: offset + token.from,
@@ -228,10 +335,12 @@ function buildDecorations(view: EditorView): DecorationSet {
   }
 
   let inBlock = false;
+  let inStyle = false;
   for (let lineNo = 1; lineNo <= lastVisible; lineNo++) {
     const line = doc.line(lineNo);
-    const result = tokenizePlantUmlLine(line.text, inBlock);
+    const result = tokenizePlantUmlLine(line.text, inBlock, inStyle);
     inBlock = result.inBlockComment;
+    inStyle = result.inStyleBlock;
     if (lineNo < firstVisible) continue;
     for (const token of result.tokens) {
       ranges.push(

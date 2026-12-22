@@ -36,13 +36,15 @@ function buildDecorations(view: EditorView): DecorationSet {
     const toLine = Math.min(contentLastLine, lastVisible);
     if (fromLine > toLine) continue;
 
-    // Tokenize from the fence start so block-comment state carries over.
+    // Tokenize from the fence start so block-comment / style state carry over.
     let inBlock = false;
+    let inStyle = false;
     for (let lineNo = contentFirstLine; lineNo <= toLine; lineNo++) {
       const rawLine = doc.line(lineNo);
       const { prefix, rest } = stripQuotePrefix(rawLine.text, fence.quoteDepth);
-      const result = tokenizePlantUmlLine(rest, inBlock);
+      const result = tokenizePlantUmlLine(rest, inBlock, inStyle);
       inBlock = result.inBlockComment;
+      inStyle = result.inStyleBlock;
       if (lineNo < fromLine) continue;
 
       const base = rawLine.from + prefix.length;

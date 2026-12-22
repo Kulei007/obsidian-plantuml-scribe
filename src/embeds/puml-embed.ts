@@ -2,6 +2,7 @@ import { MarkdownRenderChild, TFile } from "obsidian";
 import { t } from "../i18n";
 import { injectSvg } from "../rendering/svg-dom";
 import { mountFullscreenButton } from "../rendering/fullscreen";
+import { openFullscreenExport } from "../rendering/fullscreen-export";
 import type PlantUmlScribePlugin from "../main";
 
 export class PumlEmbed extends MarkdownRenderChild {
@@ -91,6 +92,7 @@ export class PumlEmbed extends MarkdownRenderChild {
         this.containerEl,
         () => container.querySelector("svg"),
         this.file.basename,
+        (svg) => openFullscreenExport(this.plugin.app, svg, this.file),
       );
     } catch (error) {
       if (token !== this.renderToken) return;

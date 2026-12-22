@@ -1,10 +1,11 @@
-import { MarkdownRenderChild, MarkdownPostProcessorContext } from "obsidian";
+import { MarkdownRenderChild, MarkdownPostProcessorContext, TFile } from "obsidian";
 import type PlantUmlScribePlugin from "../main";
 import { injectSvg } from "./svg-dom";
 import {
   mountFullscreenButton,
   removeFullscreenButton,
 } from "./fullscreen";
+import { openFullscreenExport } from "./fullscreen-export";
 import { t } from "../i18n";
 
 function showBlockError(
@@ -33,6 +34,13 @@ function createBlockHandler(plugin: PlantUmlScribePlugin) {
     const child = new MarkdownRenderChild(el);
     ctx.addChild(child);
     const sourcePath = ctx.sourcePath ?? "";
+    const sourceFile = (() => {
+      const vaultFile = sourcePath
+        ? plugin.app.vault.getAbstractFileByPath(sourcePath)
+        : null;
+      if (vaultFile instanceof TFile) return vaultFile;
+      return plugin.app.workspace.getActiveFile();
+    })();
 
     const render = async () => {
       const code = source.trim();
@@ -62,7 +70,12 @@ function createBlockHandler(plugin: PlantUmlScribePlugin) {
         showBlockError(container, undefined, "Invalid SVG from PlantUML engine.");
         return;
       }
-      mountFullscreenButton(el, () => container.querySelector("svg"));
+      mountFullscreenButton(
+        el,
+        () => container.querySelector("svg"),
+        undefined,
+        (svg) => openFullscreenExport(plugin.app, svg, sourceFile, "diagram"),
+      );
     };
 
     child.registerEvent(

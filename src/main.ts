@@ -37,6 +37,7 @@ import {
   closeFullscreenDiagram,
   mountFullscreenButton,
 } from "./rendering/fullscreen";
+import { openFullscreenExport } from "./rendering/fullscreen-export";
 import {
   applyDefaultFont,
   buildDiagramFontStack,
@@ -722,6 +723,7 @@ export default class PlantUmlScribePlugin extends Plugin {
               embed,
               () => container.querySelector("svg"),
               file.basename,
+              (svg) => openFullscreenExport(this.app, svg, file),
             );
           } else {
             container.createDiv({
