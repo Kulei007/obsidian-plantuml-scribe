@@ -23,6 +23,7 @@ import {
   isStyleKeyword,
   isStyleSelector,
   keywordsForKind,
+  pragmaValuesFor,
   skinparamValuesFor,
   styleCandidatesFor,
   styleValuesFor,
@@ -46,6 +47,7 @@ import {
 import {
   notePositionItems,
   pragmaItems,
+  pragmaValueItems,
   skinparamKeyItems,
   stdlibIncludeItems,
   styleKeywordItems,
@@ -97,6 +99,7 @@ type SuggestionCategory =
   | "general"
   | "theme"
   | "pragma"
+  | "pragmaValue"
   | "include"
   | "skinparamKey"
   | "skinparamValue"
@@ -105,7 +108,7 @@ type SuggestionCategory =
   | "styleKeyword"
   | "styleValue";
 
-const TRIGGER_WORD_RE = /([A-Za-z_@!<][\w/<>.-]*)$/;
+const TRIGGER_WORD_RE = /([\p{L}_@!<][\p{L}\p{N}_/<>.-]*)$/u;
 const FENCE_CACHE_TTL_MS = 1000;
 
 const KIND_PRIORITY: Record<string, number> = {
@@ -242,6 +245,10 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     }
     if (/^\s*!theme\s+$/i.test(beforeWord)) return "theme";
     if (/^\s*!pragma\s+$/i.test(beforeWord)) return "pragma";
+    const pragmaValue = /^\s*!pragma\s+([\w-]+)\s+$/i.exec(beforeWord);
+    if (pragmaValue && pragmaValuesFor(pragmaValue[1]).length > 0) {
+      return "pragmaValue";
+    }
     if (/^\s*!include(?:_once|_many)?\s+$/i.test(beforeWord)) return "include";
     if (/^\s*skinparam\s+$/i.test(beforeWord)) return "skinparamKey";
     if (/^\s*skinparam\s+\w+\s+$/i.test(beforeWord)) return "skinparamValue";
@@ -342,6 +349,22 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
           name: pragmaDetail(item.value),
           detail: t("completion.pragmaValue"),
           matchText: item.value.toLowerCase(),
+          priority: 0,
+          order: index,
+        })),
+        context.query,
+      );
+    }
+
+    if (category === "pragmaValue") {
+      const beforeWord = this.lineBeforeWord(context);
+      const nameMatch = /^\s*!pragma\s+([\w-]+)\s+$/i.exec(beforeWord);
+      const values = nameMatch ? pragmaValuesFor(nameMatch[1]) : [];
+      return this.rank(
+        values.map((value, index) => ({
+          label: value,
+          detail: t("completion.pragmaValue"),
+          matchText: value.toLowerCase(),
           priority: 0,
           order: index,
         })),
@@ -549,7 +572,11 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     if (!context) return;
 
     const category = this.categoryFor(context);
-    if (category !== "general" && category !== "styleKeyword") {
+    if (
+      category !== "general" &&
+      category !== "styleKeyword" &&
+      category !== "pragma"
+    ) {
       context.editor.replaceRange(value.label, context.start, context.end);
       return;
     }
@@ -591,6 +618,19 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
 
     // Word-chained keyword flows (the Markdown side drives them through the
     // editor API + the plugin's floating menus).
+    if (category === "pragma") {
+      const pos = caretAfter(`${value.label} `);
+      if (pos !== null) {
+        const items = pragmaValueItems(value.label);
+        if (items.length > 0) {
+          openFloatingMenu(view!, pos, items, {
+            tabApplies: true,
+            filterable: true,
+          });
+        }
+      }
+      return;
+    }
     if (category === "styleKeyword") {
       if (value.snippet) {
         const lineText = context.editor.getLine(context.start.line) ?? "";

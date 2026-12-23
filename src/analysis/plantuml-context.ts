@@ -28,9 +28,12 @@ export function getPlantUmlBlockContext(
 
   for (let i = 0; i < limit; i++) {
     const raw = lines[i];
+    // Ignore tag-like text inside comments, e.g. a note that documents
+    // `<style>` usage must not make later directives look like style rules.
+    const cleaned = stripPlantUmlComments(raw);
     const tagRe = /<\/?style\b[^>]*>/gi;
     let tag: RegExpExecArray | null;
-    while ((tag = tagRe.exec(raw)) !== null) {
+    while ((tag = tagRe.exec(cleaned)) !== null) {
       inStyle = !/^<\//.test(tag[0]);
       if (!inStyle) {
         styleDepth = 0;
@@ -38,7 +41,6 @@ export function getPlantUmlBlockContext(
       }
     }
 
-    const cleaned = stripPlantUmlComments(raw);
     let delta = 0;
     for (const ch of cleaned) {
       if (ch === "{") delta++;

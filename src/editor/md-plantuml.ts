@@ -7,7 +7,13 @@ import {
   ViewUpdate,
 } from "@codemirror/view";
 import { getCachedPumlFences, stripQuotePrefix } from "./puml-fence";
-import { TOKEN_CSS_CLASS, tokenizePlantUmlLine } from "./plantuml-tokens";
+import {
+  TOKEN_CSS_CLASS,
+  createTokenizeContext,
+  finalizeTokenizeContext,
+  tokenizePlantUmlLine,
+} from "./plantuml-tokens";
+import type { PlantUmlToken } from "./plantuml-tokens";
 import { plantUmlFenceLinter } from "./diagnostics";
 import type { PlantUmlScribeSettings } from "../settings";
 import type PlantUmlScribePlugin from "../main";
@@ -36,23 +42,45 @@ function buildDecorations(view: EditorView): DecorationSet {
     const toLine = Math.min(contentLastLine, lastVisible);
     if (fromLine > toLine) continue;
 
-    // Tokenize from the fence start so block-comment / style state carry over.
+    // Tokenize from the fence start so block-comment / style / sequence
+    // participant and note state carry over.
     let inBlock = false;
     let inStyle = false;
+    const context = createTokenizeContext();
+    const pending: Array<{ base: number; tokens: PlantUmlToken[] }> = [];
     for (let lineNo = contentFirstLine; lineNo <= toLine; lineNo++) {
       const rawLine = doc.line(lineNo);
       const { prefix, rest } = stripQuotePrefix(rawLine.text, fence.quoteDepth);
-      const result = tokenizePlantUmlLine(rest, inBlock, inStyle);
+      const result = tokenizePlantUmlLine(rest, inBlock, inStyle, context);
       inBlock = result.inBlockComment;
       inStyle = result.inStyleBlock;
       if (lineNo < fromLine) continue;
+      pending.push({ base: rawLine.from + prefix.length, tokens: result.tokens });
+    }
 
-      const base = rawLine.from + prefix.length;
-      for (const token of result.tokens) {
+    // A multi-line note may extend past the visible range. Scan ahead within
+    // the fence so its common indentation is known before finalizing tokens.
+    if (context.alignmentNote) {
+      for (
+        let lineNo = toLine + 1;
+        lineNo <= contentLastLine && context.alignmentNote;
+        lineNo++
+      ) {
+        const rawLine = doc.line(lineNo);
+        const { rest } = stripQuotePrefix(rawLine.text, fence.quoteDepth);
+        const result = tokenizePlantUmlLine(rest, inBlock, inStyle, context);
+        inBlock = result.inBlockComment;
+        inStyle = result.inStyleBlock;
+      }
+    }
+    finalizeTokenizeContext(context);
+
+    for (const entry of pending) {
+      for (const token of entry.tokens) {
         ranges.push(
           Decoration.mark({ class: TOKEN_CSS_CLASS[token.type] }).range(
-            base + token.from,
-            base + token.to,
+            entry.base + token.from,
+            entry.base + token.to,
           ),
         );
       }

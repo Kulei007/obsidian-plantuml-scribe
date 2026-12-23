@@ -53,7 +53,12 @@ import {
   stdlibLibsUsedByCode,
 } from "./stdlib/data";
 import { StdlibLoadOutcome, StdlibManager } from "./stdlib/manager";
-import { DEFAULT_SETTINGS, PlantUmlScribeSettingTab, PlantUmlScribeSettings } from "./settings";
+import {
+  clampPumlSplitRatio,
+  DEFAULT_SETTINGS,
+  PlantUmlScribeSettingTab,
+  PlantUmlScribeSettings,
+} from "./settings";
 import { t } from "./i18n";
 import { formatPlantUmlColor } from "./colors";
 import { PumlEmbed } from "./embeds/puml-embed";
@@ -255,6 +260,9 @@ export default class PlantUmlScribePlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const data = (await this.loadData()) as Partial<PlantUmlScribeSettings> | null;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data ?? {});
+    this.settings.pumlSplitRatio = clampPumlSplitRatio(
+      this.settings.pumlSplitRatio,
+    );
     if (!["left", "center", "right"].includes(this.settings.diagramAlignment)) {
       this.settings.diagramAlignment = "left";
     }

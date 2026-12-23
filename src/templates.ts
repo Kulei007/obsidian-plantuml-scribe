@@ -245,11 +245,25 @@ export function classifyPlantUml(code: string): PlantUmlKind {
   }
 
   if (/^\s*start\s*$/m.test(body) && /^\s*:[^;\n]+;/m.test(body)) add("activity", 4);
+  // Beta/new activity syntax: a bare `start`/`stop` line or a `:action;` line is
+  // already unambiguous even before the user has written a complete diagram.
+  if (/^\s*(start|stop)\s*$/m.test(body)) add("activity", 3);
+  if (/^\s*:[^;\n]+;\s*$/m.test(body)) add("activity", 3);
+  if (
+    /^\s*(switch|case|endswitch|repeat|backward|swimlane|partition|goto|label|detach|kill)\b/m.test(body) ||
+    /^\s*\|[^|\n]+\|\s*$/m.test(body)
+  ) {
+    add("activity", 2);
+  }
   if (/^\s*(if|while)\s*\(.*\)\s*(then|is)\b/m.test(body)) add("activity", 2);
   if (/^\s*(fork|split)\s*$/m.test(body)) add("activity", 2);
 
-  if (/^\s*state\b/m.test(body) || /\[\*\]/.test(body)) add("state", 3);
-  if (/-->/.test(body) && /\[\*\]/.test(body)) add("state", 1);
+  const stateDeclaration = /^\s*state\b/m.test(body);
+  if (stateDeclaration || /\[\*\]/.test(body)) add("state", 3);
+  // A labelled state transition such as `Idle --> Running : start` also
+  // matches the sequence-message heuristic. Once the body declares a state,
+  // let that declaration break the tie in favor of a state diagram.
+  if (/-->/.test(body) && (stateDeclaration || /\[\*\]/.test(body))) add("state", 1);
 
   if (/^\s*(node|artifact|cloud|frame|storage|folder)\b/m.test(body)) add("deployment", 3);
   if (/^\s*(component)\b/m.test(body) || /\[[^\]\n]+\]\s*--/.test(body)) add("component", 3);

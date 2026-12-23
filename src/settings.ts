@@ -4,6 +4,25 @@ import { DIAGRAM_TEMPLATES } from "./templates";
 import { DEFAULT_STDLIB_SOURCE_URL } from "./stdlib/data";
 import { t, templateLabel } from "./i18n";
 
+/** Code / preview split width, stored as the editor's share of the pane. */
+export const DEFAULT_PUML_SPLIT_RATIO = 0.5;
+export const MIN_PUML_SPLIT_RATIO = 0.2;
+export const MAX_PUML_SPLIT_RATIO = 0.8;
+
+/**
+ * Persisted split ratios must stay usable: non-finite or non-numeric values
+ * fall back to 1:1 and everything else is clamped to the 20%–80% range.
+ */
+export function clampPumlSplitRatio(ratio: unknown): number {
+  if (typeof ratio !== "number" || !Number.isFinite(ratio)) {
+    return DEFAULT_PUML_SPLIT_RATIO;
+  }
+  return Math.min(
+    MAX_PUML_SPLIT_RATIO,
+    Math.max(MIN_PUML_SPLIT_RATIO, ratio),
+  );
+}
+
 export interface PlantUmlScribeSettings {
   takeOverExtensions: boolean;
   previewDebounceMs: number;
@@ -14,6 +33,7 @@ export interface PlantUmlScribeSettings {
   diagramAlignment: "left" | "center" | "right";
   enableVaultInclude: boolean;
   stdlibSourceUrl: string;
+  pumlSplitRatio: number;
 }
 
 export const DEFAULT_SETTINGS: PlantUmlScribeSettings = {
@@ -26,6 +46,7 @@ export const DEFAULT_SETTINGS: PlantUmlScribeSettings = {
   diagramAlignment: "left",
   enableVaultInclude: true,
   stdlibSourceUrl: DEFAULT_STDLIB_SOURCE_URL,
+  pumlSplitRatio: DEFAULT_PUML_SPLIT_RATIO,
 };
 
 export class PlantUmlScribeSettingTab extends PluginSettingTab {

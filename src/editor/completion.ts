@@ -24,6 +24,7 @@ import {
   isStyleProperty,
   isStyleSelector,
   keywordsForKind,
+  pragmaValuesFor,
   skinparamValuesFor,
   styleCandidatesFor,
   styleValuesFor,
@@ -301,13 +302,29 @@ export function stdlibIncludeItems(): FloatingMenuItem[] {
   });
 }
 
-export function pragmaItems(): FloatingMenuItem[] {
-  return PRAGMA_VALUES.map((item) => ({
-    label: item.value,
-    insert: item.value,
-    name: pragmaDetail(item.value),
+/** Value candidates for a `!pragma <name>` (empty when it takes free-form args). */
+export function pragmaValueItems(name: string): FloatingMenuItem[] {
+  return pragmaValuesFor(name).map((value) => ({
+    label: value,
+    insert: value,
     detail: t("completion.pragmaValue"),
   }));
+}
+
+export function pragmaItems(): FloatingMenuItem[] {
+  return PRAGMA_VALUES.map((item) => {
+    // Trailing spaces let a value submenu (or free-form argument) continue
+    // right after the pragma name: `!pragma layout smetana`.
+    const menuItem: FloatingMenuItem = {
+      label: item.value,
+      insert: `${item.value} `,
+      name: pragmaDetail(item.value),
+      detail: t("completion.pragmaValue"),
+    };
+    const values = pragmaValueItems(item.value);
+    if (values.length > 0) menuItem.values = values;
+    return menuItem;
+  });
 }
 
 function insertTextAndOpen(
@@ -470,6 +487,27 @@ export function floatingCodeItems(
       blockCtx.styleSelector !== null,
       candidates,
     );
+  }
+
+  const codeBefore = line.text.slice(
+    prefix.length,
+    Math.max(prefix.length, pos - line.from),
+  );
+  const pragmaValue = /^\s*!pragma\s+([\w-]+)\s+([\w-]*)$/.exec(codeBefore);
+  if (pragmaValue) {
+    const typed = pragmaValue[2].toLowerCase();
+    const values = pragmaValueItems(pragmaValue[1]).filter((item) =>
+      item.label.toLowerCase().startsWith(typed),
+    );
+    if (values.length > 0) return values;
+  }
+  const pragmaName = /^\s*!pragma\s+([\w-]*)$/.exec(codeBefore);
+  if (pragmaName) {
+    const typed = pragmaName[1].toLowerCase();
+    const menu = pragmaItems().filter((item) =>
+      item.label.toLowerCase().startsWith(typed),
+    );
+    if (menu.length > 0) return menu;
   }
 
   const items: FloatingMenuItem[] = [];
@@ -655,6 +693,33 @@ function nameOptions(
   });
 }
 
+/** `!pragma <name>` candidates; names with known values chain to them. */
+function pragmaNameOptions(): NamedCompletion[] {
+  return PRAGMA_VALUES.map((item) => {
+    const option: NamedCompletion = {
+      label: item.value,
+      name: pragmaDetail(item.value),
+      type: "constant",
+      detail: t("completion.pragmaValue"),
+    };
+    if (pragmaValuesFor(item.value).length > 0) {
+      option.apply = (view, _completion, from, to) => {
+        const insert = `${item.value} `;
+        view.dispatch({
+          changes: { from, to, insert },
+          selection: { anchor: from + insert.length },
+          scrollIntoView: true,
+        });
+        view.focus();
+        reopenCompletion(view);
+      };
+    } else {
+      option.apply = `${item.value} `;
+    }
+    return option;
+  });
+}
+
 function reopenCompletion(view: EditorView): void {
   window.setTimeout(() => {
     if (view.dom.isConnected && view.hasFocus) startCompletion(view);
@@ -775,19 +840,29 @@ export function completePlantUml(
     };
   }
 
+  const pragmaValueContext = /^\s*!pragma\s+([\w-]+)\s+([\w-]*)$/.exec(before);
+  if (pragmaValueContext) {
+    const values = pragmaValuesFor(pragmaValueContext[1]);
+    const prefix = pragmaValueContext[2];
+    if (values.length > 0) {
+      return {
+        from: context.pos - prefix.length,
+        options: values.map((value) => ({
+          label: value,
+          type: "constant",
+          detail: t("completion.pragmaValue"),
+        })),
+        validFor: /^[\w-]*$/,
+      };
+    }
+  }
+
   const pragmaContext = /^\s*!pragma\s+([\w-]*)$/.exec(before);
   if (pragmaContext) {
     const prefix = pragmaContext[1];
     return {
       from: context.pos - prefix.length,
-      options: nameOptions(
-        PRAGMA_VALUES.map((item) => ({
-          label: item.value,
-          name: pragmaDetail(item.value),
-          value: item.value,
-        })),
-        t("completion.pragmaValue"),
-      ),
+      options: pragmaNameOptions(),
       validFor: /^[\w-]*$/,
     };
   }
@@ -975,7 +1050,7 @@ export function completePlantUml(
     };
   }
 
-  const word = context.matchBefore(/[@!]?[\w<>|.*#+^{}~=-]*/);
+  const word = context.matchBefore(/[@!]?[\p{L}\p{N}_<>|.*#+^{}~=-]*/u);
   if (!word) return null;
   if (word.from === word.to && !context.explicit) return null;
 
@@ -986,7 +1061,7 @@ export function completePlantUml(
     return {
       from: word.from,
       options: directiveOptions(app),
-      validFor: /^[@!]?[\w<>|.*#+^{}~=-]*$/,
+      validFor: /^[@!]?[\p{L}\p{N}_<>|.*#+^{}~=-]*$/u,
     };
   }
 
@@ -1001,7 +1076,7 @@ export function completePlantUml(
   return {
     from: word.from,
     options,
-    validFor: /^[@!]?[\w<>|.*#+^{}~=-]*$/,
+    validFor: /^[@!]?[\p{L}\p{N}_<>|.*#+^{}~=-]*$/u,
   };
 }
 

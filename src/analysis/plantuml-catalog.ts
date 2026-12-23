@@ -46,13 +46,19 @@ export const KEYWORD_INFO: Record<string, TermInfo> = {
   par: { zh: "并行块（需配 else/end）", en: "Parallel block (else/end)" },
   and: { zh: "并行/分支连接的另一种写法", en: "Alternate branch separator" },
   group: { zh: "分组块（需配 end）", en: "Group block (close with end)" },
-  break: { zh: "中断块（需配 end）", en: "Break block (close with end)" },
+  break: {
+    zh: "break：时序图中断块（需配 end）；活动图中跳出 repeat 循环",
+    en: "break: break block in sequence (close with end); leave a repeat loop in activity",
+  },
   critical: { zh: "关键区段块（需配 end）", en: "Critical section block (close with end)" },
   ref: { zh: "引用其它图（ref over ...）", en: "Reference another diagram (ref over …)" },
   note: { zh: "注释：left/right/top/bottom of 或 over", en: "Note: left/right/top/bottom of or over" },
   hnote: { zh: "六边形注释", en: "Hexagonal note" },
   rnote: { zh: "矩形注释", en: "Rectangle note" },
-  end: { zh: "结束当前块（alt/opt/loop/group 等）", en: "Close block (alt/opt/loop/group …)" },
+  end: {
+    zh: "结束当前块（alt/opt/loop/group 等）；活动图中结束活动",
+    en: "Close block (alt/opt/loop/group …); end the activity in activity diagrams",
+  },
   box: { zh: "参与者分组框（需配 end box）", en: "Participant box (close with end box)" },
   link: { zh: "时序图：给参与者加链接", en: "Sequence: link a participant" },
   autonumber: { zh: "时序图：消息自动编号", en: "Sequence: auto-number messages" },
@@ -109,6 +115,12 @@ export const KEYWORD_INFO: Record<string, TermInfo> = {
   kill: { zh: "活动图：终止流程", en: "Activity: kill flow" },
   label: { zh: "活动图：标签", en: "Activity: label" },
   goto: { zh: "活动图：跳转", en: "Activity: goto label" },
+  switch: {
+    zh: "活动图：多分支选择（switch / case / endswitch）",
+    en: "Activity: switch (case / endswitch)",
+  },
+  case: { zh: "活动图：switch 的 case 分支", en: "Activity: case branch of switch" },
+  endswitch: { zh: "活动图：结束 switch", en: "Activity: end switch" },
 
   // State
   state: { zh: "声明状态", en: "Declare a state" },
@@ -255,6 +267,7 @@ const KEYWORDS_BY_KIND: Record<string, string[]> = {
   activity: [
     "start",
     "stop",
+    "end",
     "if",
     "then",
     "elseif",
@@ -274,6 +287,10 @@ const KEYWORDS_BY_KIND: Record<string, string[]> = {
     "label",
     "goto",
     "group",
+    "switch",
+    "case",
+    "endswitch",
+    "break",
   ],
   state: ["state", "hide empty description"],
   object: ["object", "map"],
@@ -374,11 +391,64 @@ export const DIRECTIVE_INFO: Record<string, TermInfo> = {
 
 export const DIRECTIVES = Object.keys(DIRECTIVE_INFO);
 
-export const PRAGMA_VALUES: Array<{ value: string; zh: string; en: string }> = [
-  { value: "layout", zh: "选择布局引擎（smetana / graphviz_dot）", en: "Layout engine (smetana / graphviz_dot)" },
-  { value: "teoz", zh: "启用 Teoz 时序图布局", en: "Enable Teoz sequence layout" },
-  { value: "linetype", zh: "连线类型（ortho / polyline）", en: "Line type (ortho / polyline)" },
+export interface PragmaInfo {
+  value: string;
+  zh: string;
+  en: string;
+  /** Enumerated values for the second completion level; omit for free-form. */
+  values?: string[];
+}
+
+/**
+ * `!pragma` directives understood by the bundled PlantUML engine
+ * (`PragmaKey`). `layout` is handled specially by the engine and accepts
+ * `smetana`, `graphviz_dot`, `elk` or `vizjs`; `teoz`, `showDeprecation` and
+ * `useIntermediatePackages` accept true/false; `useVerticalIf` accepts on/off.
+ */
+export const PRAGMA_VALUES: PragmaInfo[] = [
+  {
+    value: "layout",
+    zh: "选择布局引擎（smetana / graphviz_dot / elk / vizjs）",
+    en: "Layout engine (smetana / graphviz_dot / elk / vizjs)",
+    values: ["smetana", "graphviz_dot", "elk", "vizjs"],
+  },
+  {
+    value: "useVerticalIf",
+    zh: "合并 if 分支的纵向空间（on / off）",
+    en: "Merge vertical space of if branches (on / off)",
+    values: ["on", "off"],
+  },
+  {
+    value: "teoz",
+    zh: "启用 Teoz 时序图布局（true / false）",
+    en: "Enable Teoz sequence layout (true / false)",
+    values: ["true", "false"],
+  },
+  {
+    value: "useIntermediatePackages",
+    zh: "类图用中间包包装（true / false）",
+    en: "Wrap intermediate packages in class diagrams (true / false)",
+    values: ["true", "false"],
+  },
+  {
+    value: "showDeprecation",
+    zh: "是否显示弃用提示（true / false）",
+    en: "Show deprecation messages (true / false)",
+    values: ["true", "false"],
+  },
+  {
+    value: "svgsize",
+    zh: "SVG 输出尺寸（宽 高）",
+    en: "SVG output size (width height)",
+  },
 ];
+
+/** Enumerated values of a `!pragma <name>` directive; empty for free-form. */
+export function pragmaValuesFor(name: string): string[] {
+  const wanted = name.toLowerCase();
+  const info = PRAGMA_VALUES.find((item) => item.value.toLowerCase() === wanted);
+  return info?.values ?? [];
+}
 
 /** `skinparam` keys, grouped by prefix, with bilingual details. */
 export const SKINPARAM_INFO: Record<string, TermInfo> = {
@@ -577,6 +647,11 @@ export const STYLE_PROPERTY_INFO: Record<string, TermInfo> = {
   BackgroundColor: { zh: "背景色", en: "Background color" },
   LineColor: { zh: "线条/边框颜色", en: "Line/border color" },
   LineThickness: { zh: "线条/边框粗细", en: "Line/border thickness" },
+  LineStyle: {
+    zh: "线条样式（如 2-2 为虚线，数字或 数字-数字）",
+    en: "Line style (number or number-number, e.g. 2-2 dashed)",
+  },
+  HeadColor: { zh: "箭头头部颜色", en: "Arrow head color" },
   FontColor: { zh: "文字颜色", en: "Text color" },
   FontName: { zh: "字体名", en: "Font name" },
   FontSize: { zh: "字号", en: "Font size" },
@@ -584,15 +659,39 @@ export const STYLE_PROPERTY_INFO: Record<string, TermInfo> = {
     zh: "文字样式（plain/bold/italic/bold-italic）",
     en: "Font style (plain/bold/italic/bold-italic)",
   },
+  FontWeight: { zh: "字重（normal/bold）", en: "Font weight (normal/bold)" },
+  HyperLinkColor: { zh: "超链接颜色", en: "Hyperlink color" },
+  HyperlinkUnderlineStyle: {
+    zh: "超链接下划线样式",
+    en: "Hyperlink underline style",
+  },
+  HyperlinkUnderlineThickness: {
+    zh: "超链接下划线粗细",
+    en: "Hyperlink underline thickness",
+  },
   RoundCorner: { zh: "圆角大小", en: "Corner rounding" },
+  DiagonalCorner: { zh: "斜切角大小", en: "Diagonal corner size" },
   Shadowing: { zh: "是否显示阴影（0/1）", en: "Show shadows (0/1)" },
   Padding: { zh: "内边距", en: "Padding" },
   Margin: { zh: "外边距", en: "Margin" },
-  HorizontalAlignment: { zh: "水平对齐（left/center/right）", en: "Horizontal alignment (left/center/right)" },
-  VerticalAlignment: { zh: "垂直对齐（top/middle/bottom）", en: "Vertical alignment (top/middle/bottom)" },
-  TextAlignment: { zh: "文字对齐", en: "Text alignment" },
-  SequenceMessageAlign: { zh: "时序图消息对齐", en: "Sequence message alignment" },
-  MessageAlign: { zh: "消息对齐", en: "Message alignment" },
+  MinimumWidth: { zh: "最小宽度", en: "Minimum width" },
+  MaximumWidth: {
+    zh: "最大宽度（多行文本会换行）",
+    en: "Maximum width (long labels wrap)",
+  },
+  HorizontalAlignment: {
+    zh: "水平对齐（left/center/right，多行标签生效）",
+    en: "Horizontal alignment (left/center/right; multi-line labels)",
+  },
+  ExportedName: { zh: "导出名称（部分 SVG 导出可能未实现）", en: "Exported name (may be unimplemented for some SVG exports)" },
+  Image: { zh: "背景图片", en: "Background image" },
+  ImagePosition: { zh: "背景图片位置", en: "Background image position" },
+  ShowStereotype: { zh: "是否显示构造型", en: "Show stereotype" },
+  MarkerShape: { zh: "标记形状", en: "Marker shape" },
+  MarkerSize: { zh: "标记大小", en: "Marker size" },
+  MarkerColor: { zh: "标记颜色", en: "Marker color" },
+  BarWidth: { zh: "条宽", en: "Bar width" },
+  Width: { zh: "固定宽度", en: "Fixed width" },
 };
 
 /** `<style>` selectors (root, diagram types, nested elements). */
@@ -865,13 +964,12 @@ export const STYLE_KEYWORDS = [
 
 export const STYLE_VALUES: Record<string, string[]> = {
   FontStyle: FONT_STYLE_VALUES,
+  FontWeight: ["normal", "bold"],
   HorizontalAlignment: ["left", "center", "right"],
-  VerticalAlignment: ["top", "middle", "bottom"],
-  TextAlignment: ["left", "center", "right"],
-  SequenceMessageAlign: ["left", "center", "right"],
-  MessageAlign: ["left", "center", "right"],
   Shadowing: ["0", "1"],
   RoundCorner: ROUND_CORNER_VALUES,
+  DiagonalCorner: ROUND_CORNER_VALUES,
+  LineThickness: THICKNESS_VALUES,
   FontSize: FONT_SIZE_VALUES,
   FontName: FONT_NAME_VALUES,
   Padding: PADDING_VALUES,
@@ -917,50 +1015,57 @@ export interface StyleCandidates {
   selectors: string[];
 }
 
+const STYLE_PROPS_FONT = [
+  "FontColor",
+  "FontName",
+  "FontSize",
+  "FontStyle",
+  "FontWeight",
+  "HyperLinkColor",
+  "HyperlinkUnderlineStyle",
+  "HyperlinkUnderlineThickness",
+];
 const STYLE_PROPS_BOX = [
   "BackgroundColor",
   "LineColor",
   "LineThickness",
-  "FontColor",
-  "FontName",
-  "FontSize",
-  "FontStyle",
+  "LineStyle",
   "RoundCorner",
+  "DiagonalCorner",
   "Shadowing",
   "Padding",
   "Margin",
+  "MinimumWidth",
+  "MaximumWidth",
+  "Image",
+  "ImagePosition",
+  "ShowStereotype",
 ];
 const STYLE_PROPS_SHAPE = [
   ...STYLE_PROPS_BOX,
+  ...STYLE_PROPS_FONT,
   "HorizontalAlignment",
-  "VerticalAlignment",
-  "TextAlignment",
 ];
 const STYLE_PROPS_TEXT = [
-  "FontColor",
-  "FontName",
-  "FontSize",
-  "FontStyle",
+  ...STYLE_PROPS_FONT,
   "HorizontalAlignment",
-  "VerticalAlignment",
-  "TextAlignment",
 ];
-const STYLE_PROPS_LINE = ["LineColor", "LineThickness"];
-const STYLE_PROPS_DIAGRAM = [
-  "BackgroundColor",
+const STYLE_PROPS_LINE = [
   "LineColor",
   "LineThickness",
-  "FontColor",
-  "FontName",
-  "FontSize",
-  "FontStyle",
-  "RoundCorner",
-  "Shadowing",
-  "Padding",
-  "Margin",
-  "HorizontalAlignment",
-  "VerticalAlignment",
-  "TextAlignment",
+  "LineStyle",
+  "HeadColor",
+  ...STYLE_PROPS_FONT,
+];
+const STYLE_PROPS_DIAGRAM = [
+  ...STYLE_PROPS_SHAPE,
+  "HeadColor",
+  "ExportedName",
+  "MarkerShape",
+  "MarkerSize",
+  "MarkerColor",
+  "BarWidth",
+  "Width",
 ];
 
 const STYLE_BOX_SELECTORS = [
@@ -1252,7 +1357,7 @@ const registerStyleElements = (names: string[], properties: string[]) => {
     STYLE_ELEMENT_PROPERTIES[name] = properties;
   }
 };
-registerStyleElements(STYLE_BOX_SELECTORS, STYLE_PROPS_BOX);
+registerStyleElements(STYLE_BOX_SELECTORS, STYLE_PROPS_SHAPE);
 registerStyleElements(
   [
     "class",
@@ -1370,54 +1475,42 @@ registerStyleElements(
     "list",
     "icon",
     "image",
+    "divider",
+    "group",
+    "groupHeader",
+    "reference",
+    "referenceHeader",
+    "title",
+    "caption",
+    "header",
+    "footer",
+    "legend",
     ...STYLE_SPOT_SELECTORS,
   ],
   STYLE_PROPS_SHAPE,
 );
 registerStyleElements(
   [
+    "arrow",
     "lifeLine",
     "lifeline",
     "activation",
     "activationBox",
     "destroy",
-    "arrow",
-    "visibilityIcon",
-    "private",
-    "protected",
-    "public",
+    "constraintArrow",
   ],
   STYLE_PROPS_LINE,
 );
 registerStyleElements(
   [
-    "divider",
-    "group",
-    "groupHeader",
-    "reference",
-    "referenceHeader",
+    "visibilityIcon",
+    "private",
+    "protected",
+    "public",
     "label",
     "description",
-    "title",
-    "caption",
-    "header",
-    "footer",
-    "legend",
   ],
-  STYLE_PROPS_BOX,
-);
-registerStyleElements(
-  ["arrow", "divider", "groupHeader", "referenceHeader"],
   STYLE_PROPS_TEXT,
-);
-registerStyleElements(
-  ["title", "caption", "header", "footer", "legend"],
-  STYLE_PROPS_SHAPE,
-);
-registerStyleElements(["arrow"], [...STYLE_PROPS_LINE, ...STYLE_PROPS_TEXT]);
-registerStyleElements(
-  ["divider", "group", "groupHeader", "reference", "referenceHeader"],
-  STYLE_PROPS_SHAPE,
 );
 
 const STYLE_DEFAULT_ELEMENT_PROPS = STYLE_PROPS_SHAPE;

@@ -93,7 +93,14 @@ const DECLARATION_RE = new RegExp(
     .sort((a, b) => b.length - a.length)
     .map((key) => key.replace(/\s+/g, "\\s+"))
     .join("|")})\\s+(.+)$`,
+  "u",
 );
+
+/**
+ * Unquoted PlantUML identifier. Besides ASCII it accepts Unicode letters and
+ * digits so Chinese state/participant names are available to completion.
+ */
+const IDENT = "[\\p{L}\\p{N}_][\\p{L}\\p{N}_.$-]*";
 
 const CONTAINER_KINDS = new Set<SymbolKind>([
   "class",
@@ -160,13 +167,16 @@ function parseDeclaration(
   if (!text) return null;
 
   if (text.startsWith('"')) {
-    const quoted = /^"([^"]+)"(?:\s+as\s+([\w.$-]+))?/.exec(text);
+    const quoted = new RegExp(`^"([^"]+)"(?:\\s+as\\s+(${IDENT}))?`, "u").exec(text);
     if (!quoted) return null;
     if (quoted[2]) return { name: quoted[2], label: quoted[1] };
     return { name: quoted[1], label: quoted[1] };
   }
 
-  const match = /^([\w.$-]+)(?:\s+as\s+(?:"([^"]*)"|([\w.$-]+)))?/.exec(text);
+  const match = new RegExp(
+    `^(${IDENT})(?:\\s+as\\s+(?:"([^"]*)"|(${IDENT})))?`,
+    "u",
+  ).exec(text);
   if (!match) return null;
   const name = match[1];
   const alias = match[2] ?? match[3];
@@ -174,11 +184,25 @@ function parseDeclaration(
   return { name };
 }
 
-const MESSAGE_RE =
-  /^\s*([\w.$-]+)\s*(?:<--|->|-->|<-|->>|<<--|-->>|<<-|->x|<-x|x->|x-->|o->|o-->|->o|->x)\s*([\w.$-]+)\s*(?::|$)/;
+const MESSAGE_ARROW = "<--|->|-->|<-|->>|<<--|-->>|<<-|->x|<-x|x->|x-->|o->|o-->|->o|->x";
+const RELATION_ARROW =
+  "--\\|>|<\\|--|\\*--|--\\*|o--|--o|\\.\\.>|<\\.\\.|\\.\\.\\|>|<\\|\\.\\.|-->|<--|\\.\\.|->|<-|-{1,2}(?:left|right|up|down)-{1,2}>|<-(?:left|right|up|down)-";
+/** A transition that names the start (`[*]`) or end (`[*]`) pseudo-state. */
+const STATE_TERMINAL_ARROW = "-->|->|-{1,2}(?:left|right|up|down)-{1,2}>";
 
-const RELATION_RE =
-  /([\w.$-]+)\s*(?:--\|>|<\|--|\*--|--\*|o--|--o|\.\.>|<\.\.|\.\.\|>|<\|\.\.|-->|<--|\.\.)\s*([\w.$-]+)/g;
+const MESSAGE_RE = new RegExp(
+  `^\\s*(${IDENT})\\s*(?:${MESSAGE_ARROW})\\s*(${IDENT})\\s*(?::|$)`,
+  "u",
+);
+const RELATION_RE = new RegExp(
+  `(${IDENT})\\s*(?:${RELATION_ARROW})\\s*(${IDENT})`,
+  "gu",
+);
+const STATE_TERMINAL_RE = new RegExp(
+  `\\[\\*\\]\\s*(?:${STATE_TERMINAL_ARROW})\\s*(${IDENT})|(${IDENT})\\s*(?:${STATE_TERMINAL_ARROW})\\s*\\[\\*\\]`,
+  "gu",
+);
+const STATE_DESCRIPTION_RE = new RegExp(`^\\s*(${IDENT})\\s*:\\s*\\S`, "u");
 
 const RELATION_KIND_BY_DIAGRAM: Record<string, SymbolKind> = {
   class: "class",
@@ -208,7 +232,10 @@ export function extractSymbols(code: string): PlantUmlSymbol[] {
     const lineNo = index + 1;
     if (!raw.trim()) return;
 
-    if (container) {
+    // Braces in a state diagram nest states; they are not member lists.
+    // Let state declarations and transitions inside a composite state go
+    // through the normal state/symbol extraction below.
+    if (container && diagramKind !== "state") {
       const opens = (raw.match(/\{/g) ?? []).length;
       const closes = (raw.match(/\}/g) ?? []).length;
       if (opens === 0 && closes > 0) {
@@ -261,7 +288,7 @@ export function extractSymbols(code: string): PlantUmlSymbol[] {
             line: lineNo,
             ...(parsed.label ? { label: parsed.label } : {}),
           });
-          if (CONTAINER_KINDS.has(kind) && /\{\s*$/.test(rest)) {
+          if (diagramKind !== "state" && CONTAINER_KINDS.has(kind) && /\{\s*$/.test(rest)) {
             container = parsed.name;
             containerDepth = 1;
           }
@@ -279,7 +306,10 @@ export function extractSymbols(code: string): PlantUmlSymbol[] {
           }
         }
       }
-      const single = /^\s*(?:create|destroy|activate|deactivate)\s+(?:#\w+\s+)?([\w.$-]+)/.exec(raw);
+      const single = new RegExp(
+        `^\\s*(?:create|destroy|activate|deactivate)\\s+(?:#\\w+\\s+)?(${IDENT})`,
+        "u",
+      ).exec(raw);
       if (single && !hasSymbolNamed(symbols, single[1])) {
         addSymbol(symbols, { name: single[1], kind: "participant", line: lineNo });
       }
@@ -290,6 +320,21 @@ export function extractSymbols(code: string): PlantUmlSymbol[] {
       }
     } else if (RELATION_KIND_BY_DIAGRAM[diagramKind]) {
       const relationKind = RELATION_KIND_BY_DIAGRAM[diagramKind];
+      if (diagramKind === "state") {
+        for (const edge of raw.matchAll(STATE_TERMINAL_RE)) {
+          const name = edge[1] ?? edge[2];
+          if (name && !hasSymbolNamed(symbols, name)) {
+            addSymbol(symbols, { name, kind: "state", line: lineNo });
+          }
+        }
+        const firstWord = raw.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+        if (!RESERVED_FIRST_WORDS.has(firstWord)) {
+          const description = STATE_DESCRIPTION_RE.exec(raw);
+          if (description && !hasSymbolNamed(symbols, description[1])) {
+            addSymbol(symbols, { name: description[1], kind: "state", line: lineNo });
+          }
+        }
+      }
       for (const relation of raw.matchAll(RELATION_RE)) {
         for (const name of [relation[1], relation[2]]) {
           if (!name || /^\d+$/.test(name)) continue;

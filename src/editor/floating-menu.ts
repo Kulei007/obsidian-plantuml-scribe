@@ -252,7 +252,7 @@ export function matchesTypedPrefix(item: FloatingMenuItem, lower: string): boole
 
 /** Typed filter prefixes may contain keyword, symbol or arrow characters. */
 export function isValidFilterPrefix(typed: string): boolean {
-  return typed === "" || /^[\w@!<>|.*#+^{}~=-]+$/.test(typed);
+  return typed === "" || /^[\p{L}\p{N}_@!<>|.*#+^{}~=-]+$/u.test(typed);
 }
 
 function reopenFilteredMenu(view: EditorView): void {

@@ -49,10 +49,19 @@ import {
 import { injectSvg } from "../rendering/svg-dom";
 import { symbolKindLabel, t, templateLabel } from "../i18n";
 import type PlantUmlScribePlugin from "../main";
+import {
+  clampPumlSplitRatio,
+  DEFAULT_PUML_SPLIT_RATIO,
+  MAX_PUML_SPLIT_RATIO,
+  MIN_PUML_SPLIT_RATIO,
+} from "../settings";
 
 export const VIEW_TYPE_PUML = "plantuml-scribe-puml-view";
 
 type ViewMode = "code" | "split" | "preview";
+
+/** Must match the narrow-layout media query in styles.css. */
+const STACKED_SPLIT_QUERY = "(max-width: 720px)";
 
 function highlightLabel(text: string, query: string): DocumentFragment {
   const fragment = createFragment();
@@ -104,7 +113,7 @@ function wordAt(
   pos: number,
 ): { word: string; from: number; to: number } | null {
   const offset = pos - lineStart;
-  for (const match of text.matchAll(/[A-Za-z_][\w-]*/g)) {
+  for (const match of text.matchAll(/[\p{L}\p{N}_][\p{L}\p{N}_.-]*/gu)) {
     const start = match.index ?? 0;
     const end = start + match[0].length;
     if (offset >= start && offset <= end) {
@@ -130,6 +139,12 @@ export class PumlView extends TextFileView {
   private lastSvg: string | null = null;
   private selectEl: HTMLSelectElement | null = null;
   private splitEl: HTMLElement | null = null;
+  private splitDividerEl: HTMLElement | null = null;
+  private splitRatio = DEFAULT_PUML_SPLIT_RATIO;
+  private resizePointerId: number | null = null;
+  private resizeStartX = 0;
+  private resizeStartRatio = DEFAULT_PUML_SPLIT_RATIO;
+  private disposeSplitResize: (() => void) | null = null;
   private segEl: HTMLElement | null = null;
   private modeButtons: Array<{ mode: ViewMode; el: HTMLButtonElement }> = [];
   private viewMode: ViewMode = "split";
@@ -184,6 +199,22 @@ export class PumlView extends TextFileView {
     });
     this.splitEl = split;
     const editorEl = split.createDiv({ cls: "ps-editor" });
+
+    const divider = split.createDiv({
+      cls: "ps-split-divider",
+      attr: {
+        role: "separator",
+        "aria-orientation": "vertical",
+        "aria-label": t("split.resize"),
+        "aria-valuemin": String(Math.round(MIN_PUML_SPLIT_RATIO * 100)),
+        "aria-valuemax": String(Math.round(MAX_PUML_SPLIT_RATIO * 100)),
+        title: t("split.resetHint"),
+        tabindex: "0",
+      },
+    });
+    this.splitDividerEl = divider;
+    this.registerSplitResize(divider);
+    this.applySplitRatio(this.plugin.settings.pumlSplitRatio);
 
     const wrapButton = editorEl.createEl("button", {
       cls: "ps-editor-wrap",
@@ -384,6 +415,11 @@ export class PumlView extends TextFileView {
     this.previewCanvasEl = null;
     this.zoomLabelEl = null;
     this.selectEl = null;
+    this.clearSplitResizeState(true);
+    this.disposeSplitResize?.();
+    this.disposeSplitResize = null;
+    this.splitDividerEl = null;
+    this.resizePointerId = null;
     this.splitEl = null;
     this.segEl = null;
     this.modeButtons = [];
@@ -692,6 +728,167 @@ export class PumlView extends TextFileView {
       }
       this.editorView?.requestMeasure();
     }, 480);
+  }
+
+  /**
+   * The boundary is only operable in split mode while the panes sit side by
+   * side; the narrow-layout media query stacks them vertically.
+   */
+  private isSplitResizeEnabled(): boolean {
+    const split = this.splitEl;
+    if (!split || this.viewMode !== "split") return false;
+    const win = split.ownerDocument.defaultView ?? window;
+    return !win.matchMedia(STACKED_SPLIT_QUERY).matches;
+  }
+
+  private applySplitRatio(ratio: number): void {
+    const next = clampPumlSplitRatio(ratio);
+    const changed = next !== this.splitRatio;
+    this.splitRatio = next;
+    const percent = next * 100;
+    this.splitEl?.style.setProperty("--ps-split-ratio", `${percent}%`);
+    this.splitDividerEl?.setAttribute(
+      "aria-valuenow",
+      String(Math.round(percent)),
+    );
+    // The editor's box changes width while dragging; keep CodeMirror's
+    // measurable layout (gutters, line wrapping, tooltips) in sync.
+    if (changed) this.editorView?.requestMeasure();
+  }
+
+  private persistSplitRatio(): void {
+    if (this.plugin.settings.pumlSplitRatio === this.splitRatio) return;
+    this.plugin.settings.pumlSplitRatio = this.splitRatio;
+    void this.plugin.saveSettings();
+  }
+
+  /**
+   * Pointer drag (mouse / touch / pen), keyboard resize and double-click
+   * reset for the code / preview boundary.
+   */
+  private registerSplitResize(divider: HTMLElement): void {
+    const controller = new AbortController();
+    this.disposeSplitResize?.();
+    this.disposeSplitResize = () => controller.abort();
+    const listenerOptions = { signal: controller.signal };
+
+    divider.addEventListener(
+      "pointerdown",
+      (event) => {
+        const split = this.splitEl;
+        if (
+          event.button !== 0 ||
+          this.resizePointerId !== null ||
+          !split ||
+          !this.isSplitResizeEnabled()
+        ) {
+          return;
+        }
+        event.preventDefault();
+        this.resizePointerId = event.pointerId;
+        this.resizeStartX = event.clientX;
+        this.resizeStartRatio = this.splitRatio;
+        split.addClass("is-resizing");
+        divider.addClass("is-dragging");
+        divider.setPointerCapture(event.pointerId);
+      },
+      listenerOptions,
+    );
+
+    divider.addEventListener(
+      "pointermove",
+      (event) => {
+        const split = this.splitEl;
+        if (this.resizePointerId !== event.pointerId || !split) return;
+        if (!this.isSplitResizeEnabled()) return;
+        const width = split.getBoundingClientRect().width;
+        if (!width) return;
+        this.applySplitRatio(
+          this.resizeStartRatio + (event.clientX - this.resizeStartX) / width,
+        );
+      },
+      listenerOptions,
+    );
+
+    const finishResize = (event: PointerEvent) => {
+      if (this.resizePointerId === event.pointerId) {
+        this.clearSplitResizeState(true);
+      }
+    };
+    divider.addEventListener("pointerup", finishResize, listenerOptions);
+    divider.addEventListener("pointercancel", finishResize, listenerOptions);
+    divider.addEventListener(
+      "lostpointercapture",
+      finishResize,
+      listenerOptions,
+    );
+
+    divider.addEventListener(
+      "dblclick",
+      (event) => {
+        if (event.button !== 0 || !this.isSplitResizeEnabled()) return;
+        event.preventDefault();
+        this.applySplitRatio(DEFAULT_PUML_SPLIT_RATIO);
+        this.persistSplitRatio();
+      },
+      listenerOptions,
+    );
+
+    divider.addEventListener(
+      "keydown",
+      (event) => {
+        if (
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          !this.isSplitResizeEnabled()
+        ) {
+          return;
+        }
+        const step = event.shiftKey ? 0.1 : 0.02;
+        let next: number | null = null;
+        switch (event.key) {
+          case "ArrowLeft":
+            next = this.splitRatio - step;
+            break;
+          case "ArrowRight":
+            next = this.splitRatio + step;
+            break;
+          case "Home":
+            next = MIN_PUML_SPLIT_RATIO;
+            break;
+          case "End":
+            next = MAX_PUML_SPLIT_RATIO;
+            break;
+          case "Enter":
+          case " ":
+            next = DEFAULT_PUML_SPLIT_RATIO;
+            break;
+        }
+        if (next === null) return;
+        event.preventDefault();
+        this.applySplitRatio(next);
+        this.persistSplitRatio();
+      },
+      listenerOptions,
+    );
+  }
+
+  /**
+   * Ends a drag exactly once and drops the pointer capture / visual state.
+   * Persisting here also covers pointercancel, lostpointercapture and view
+   * close in the middle of a drag.
+   */
+  private clearSplitResizeState(persistRatio: boolean): void {
+    const pointerId = this.resizePointerId;
+    if (pointerId === null) return;
+    this.resizePointerId = null;
+    this.splitEl?.removeClass("is-resizing");
+    this.splitDividerEl?.removeClass("is-dragging");
+    if (this.splitDividerEl?.hasPointerCapture(pointerId)) {
+      this.splitDividerEl.releasePointerCapture(pointerId);
+    }
+    if (persistRatio) this.persistSplitRatio();
   }
 
   private toggleWrap(): void {

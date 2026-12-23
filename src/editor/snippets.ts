@@ -29,7 +29,16 @@ export const KEYWORD_SNIPPETS: Record<string, string> = {
   if: "if (${1:condition}) then (${2:yes})\n\nelse (${3:no})\n\nendif",
   while: "while (${1:condition}) is (${2:yes})\n\nendwhile",
   fork: "fork\n\nfork again\n\nend fork",
+  split: "split\n\nsplit again\n\nend split",
+  switch:
+    "switch (${1:condition})\ncase (${2:case 1})\n  ${3::action;}\ncase (${4:case 2})\n  ${5::action;}\nendswitch",
   partition: "partition ${1:name} {\n  \n}",
+  repeat:
+    "repeat\n\nrepeat while (${1:condition}) is (${2:yes}) not (${3:no})",
+  backward: "backward:${1:action};",
+  label: "label ${1:label}",
+  goto: "goto ${1:label}",
+  swimlane: "|${1:Swimlane}|",
   title: "title ${1:Title}",
   activate: "activate ${1:A}",
   deactivate: "deactivate ${1:A}",
@@ -49,8 +58,17 @@ export function keywordSnippet(
   keyword: string,
   kind?: string,
 ): string | undefined {
-  if (keyword === "group" && kind === "activity") {
-    return "group ${1:Title} {\n  ${2::Action;}\n}";
+  if (kind === "activity") {
+    if (keyword === "group") {
+      return "group ${1:Title} {\n  ${2::Action;}\n}";
+    }
+    if (keyword === "then") return "then (${1:yes})\n";
+    if (keyword === "else") return "else (${1:no})\n";
+    if (keyword === "elseif") {
+      return "elseif (${1:condition}) then (${2:yes})\n";
+    }
+    if (keyword === "case") return "case (${1:condition})\n";
+    if (keyword === "break") return "break";
   }
   return KEYWORD_SNIPPETS[keyword];
 }

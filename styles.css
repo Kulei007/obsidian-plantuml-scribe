@@ -94,6 +94,8 @@
 }
 
 .ps-split {
+  --ps-split-ratio: 50%;
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -101,7 +103,7 @@
 
 .ps-editor {
   position: relative;
-  flex: 0 0 50%;
+  flex: 0 0 var(--ps-split-ratio);
   min-width: 0;
   overflow: hidden;
   border-right: 1px solid var(--background-modifier-border);
@@ -109,6 +111,71 @@
     flex-basis 0.45s cubic-bezier(0.65, 0, 0.35, 1),
     opacity 0.3s ease,
     border-color 0.3s ease;
+}
+
+.ps-split-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--ps-split-ratio);
+  z-index: 6;
+  display: none;
+  width: 13px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+  transition: background-color 0.15s ease;
+}
+
+.ps-split[data-mode="split"] .ps-split-divider {
+  display: block;
+}
+
+.ps-split-divider::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--background-modifier-border);
+  transform: translate(-50%, -50%);
+  transition: background-color 0.15s ease;
+}
+
+.ps-split-divider:hover,
+.ps-split-divider.is-dragging,
+.ps-split.is-resizing .ps-split-divider {
+  background-color: var(--background-modifier-hover);
+}
+
+.ps-split-divider:hover::after,
+.ps-split-divider.is-dragging::after,
+.ps-split.is-resizing .ps-split-divider::after {
+  background: var(--interactive-accent);
+}
+
+.ps-split-divider:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -3px;
+}
+
+.ps-split-divider:focus-visible::after {
+  background: var(--interactive-accent);
+  box-shadow: 0 0 0 3px var(--background-modifier-border);
+}
+
+.ps-split.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+.ps-split.is-resizing .ps-editor,
+.ps-split.is-resizing .ps-preview {
+  transition: none;
 }
 
 .ps-editor .cm-editor {
@@ -196,7 +263,7 @@
 
 .ps-preview {
   position: relative;
-  flex: 0 0 50%;
+  flex: 0 0 calc(100% - var(--ps-split-ratio));
   min-width: 0;
   overflow: hidden;
   display: flex;
@@ -1029,6 +1096,11 @@
   color: var(--color-purple, var(--text-accent));
 }
 
+.ps-participant {
+  color: var(--color-blue, var(--interactive-accent));
+  font-weight: 600;
+}
+
 .ps-color {
   color: var(--text-warning);
 }
@@ -1086,6 +1158,14 @@
     flex: 1 1 50%;
     border-right: none;
     border-bottom: 1px solid var(--background-modifier-border);
+  }
+
+  .ps-preview {
+    flex: 0 0 50%;
+  }
+
+  .ps-split[data-mode="split"] .ps-split-divider {
+    display: none;
   }
 
 }
