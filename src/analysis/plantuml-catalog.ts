@@ -626,6 +626,7 @@ const FONT_NAME_VALUES = [
 const FONT_SIZE_VALUES = ["12", "14", "16", "18"];
 const FONT_STYLE_VALUES = ["plain", "bold", "italic", "bold-italic"];
 const ROUND_CORNER_VALUES = ["0", "5", "10", "15", "25", "45"];
+const LINE_STYLE_VALUES = ["1", "2", "3", "4", "2-2", "4-4", "8.0-3.0", "10-5"];
 
 export function skinparamValuesFor(key: string): string[] {
   return (
@@ -970,6 +971,7 @@ export const STYLE_VALUES: Record<string, string[]> = {
   RoundCorner: ROUND_CORNER_VALUES,
   DiagonalCorner: ROUND_CORNER_VALUES,
   LineThickness: THICKNESS_VALUES,
+  LineStyle: LINE_STYLE_VALUES,
   FontSize: FONT_SIZE_VALUES,
   FontName: FONT_NAME_VALUES,
   Padding: PADDING_VALUES,
@@ -1560,6 +1562,7 @@ export const STDLIB_INCLUDES: Array<{ path: string; zh: string; en: string }> = 
 /** Keywords that open a dedicated chained completion flow instead of plain insert. */
 export const SPECIAL_KEYWORDS = new Set([
   "note",
+  "ref",
   "skinparam",
   "!theme",
   "!include",

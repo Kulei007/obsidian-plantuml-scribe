@@ -10,7 +10,7 @@ import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
  * Markdown editors (a small placeholder state machine, because EditorSuggest
  * selections cannot use the CM6 snippet extension directly).
  *
- * `note` / `skinparam` / `!theme` / `!include` / `!pragma` are handled by
+ * `note` / `ref` / `skinparam` / `!theme` / `!include` / `!pragma` are handled by
  * dedicated chained flows in completion.ts.
  */
 export const KEYWORD_SNIPPETS: Record<string, string> = {

@@ -48,6 +48,7 @@ import {
   notePositionItems,
   pragmaItems,
   pragmaValueItems,
+  refPositionItems,
   skinparamKeyItems,
   stdlibIncludeItems,
   styleKeywordItems,
@@ -690,6 +691,16 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       const pos = caretAfter("note ");
       if (pos !== null) {
         openFloatingMenu(view!, pos, notePositionItems(), {
+          tabApplies: true,
+          filterable: true,
+        });
+      }
+      return;
+    }
+    if (value.label === "ref") {
+      const pos = caretAfter("ref ");
+      if (pos !== null) {
+        openFloatingMenu(view!, pos, refPositionItems(), {
           tabApplies: true,
           filterable: true,
         });

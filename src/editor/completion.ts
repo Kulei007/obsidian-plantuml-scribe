@@ -142,6 +142,27 @@ export function notePositionItems(): FloatingMenuItem[] {
   ];
 }
 
+/** Placement candidates shown after `ref` is accepted. */
+export function refPositionItems(): FloatingMenuItem[] {
+  const detail = t("completion.refPosition");
+  const multiName = t("completion.refMultiLine");
+  return [
+    {
+      label: "over",
+      insert: "over",
+      detail,
+      snippet: "over ${1:A}: ${2:text}",
+    },
+    {
+      label: "over",
+      insert: "over",
+      name: multiName,
+      detail,
+      snippet: "over ${1:A}\n  ${2:text}\nend ref",
+    },
+  ];
+}
+
 export function skinparamValueItems(
   key: string,
   app?: App,
@@ -349,6 +370,11 @@ export function insertNoteMenu(view: EditorView, pos: number): void {
   insertTextAndOpen(view, pos, "note ", notePositionItems());
 }
 
+/** Inserts `ref ` at the cursor and offers the placement candidates. */
+export function insertRefMenu(view: EditorView, pos: number): void {
+  insertTextAndOpen(view, pos, "ref ", refPositionItems());
+}
+
 export function insertSkinparamMenu(
   view: EditorView,
   pos: number,
@@ -382,6 +408,8 @@ function keywordMenuItem(
   switch (keyword) {
     case "note":
       return { ...base, run: (view, pos) => insertNoteMenu(view, pos) };
+    case "ref":
+      return { ...base, run: (view, pos) => insertRefMenu(view, pos) };
     case "skinparam":
       return { ...base, run: (view, pos) => insertSkinparamMenu(view, pos, app) };
     default: {
@@ -591,6 +619,8 @@ function specialCompletionOption(
   switch (keyword) {
     case "note":
       return applyWith("note ", notePositionItems);
+    case "ref":
+      return applyWith("ref ", refPositionItems);
     case "skinparam":
       return applyWith("skinparam ", () => skinparamKeyItems(app));
     case "!theme":

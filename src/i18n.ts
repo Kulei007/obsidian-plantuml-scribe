@@ -108,6 +108,8 @@ const EN = {
   "completion.includeC4": "C4 standard library (downloaded on demand)",
   "completion.notePosition": "Note position",
   "completion.noteMultiLine": "Multi-line (end note)",
+  "completion.refPosition": "Reference position",
+  "completion.refMultiLine": "Multi-line (end ref)",
   "completion.symbolDetail": "{kind} · line {line}",
   "hover.definition": "Defined as {kind} · line {line}",
 
@@ -290,6 +292,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "completion.includeC4": "C4 标准库（按需下载）",
   "completion.notePosition": "Note 位置",
   "completion.noteMultiLine": "多行（end note）",
+  "completion.refPosition": "引用块位置",
+  "completion.refMultiLine": "多行（end ref）",
   "completion.symbolDetail": "{kind} · 第 {line} 行",
   "hover.definition": "定义：{kind} · 第 {line} 行",
 
