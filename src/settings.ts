@@ -34,6 +34,7 @@ export interface PlantUmlScribeSettings {
   enableVaultInclude: boolean;
   stdlibSourceUrl: string;
   pumlSplitRatio: number;
+  lastSeenVersion: string;
 }
 
 export const DEFAULT_SETTINGS: PlantUmlScribeSettings = {
@@ -47,6 +48,7 @@ export const DEFAULT_SETTINGS: PlantUmlScribeSettings = {
   enableVaultInclude: true,
   stdlibSourceUrl: DEFAULT_STDLIB_SOURCE_URL,
   pumlSplitRatio: DEFAULT_PUML_SPLIT_RATIO,
+  lastSeenVersion: "",
 };
 
 export class PlantUmlScribeSettingTab extends PluginSettingTab {
@@ -236,6 +238,33 @@ export class PlantUmlScribeSettingTab extends PluginSettingTab {
                   .setButtonText(t("settings.reload.button"))
                   .setCta()
                   .onClick(() => void this.plugin.reloadPlugin()),
+              );
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("settings.group.updates"),
+        items: [
+          {
+            name: t("settings.version.name"),
+            render: (setting) => {
+              setting.settingEl.addClass("ps-version-setting");
+              setting.controlEl.createSpan({
+                cls: "ps-version-value",
+                text: this.plugin.manifest.version,
+              });
+            },
+          },
+          {
+            name: t("settings.updates.name"),
+            desc: t("settings.updates.desc"),
+            render: (setting) => {
+              setting.addButton((button) =>
+                button
+                  .setButtonText(t("settings.updates.button"))
+                  .onClick(() => this.plugin.openRecentReleaseNotes()),
               );
             },
           },

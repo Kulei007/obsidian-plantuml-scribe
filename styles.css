@@ -1450,3 +1450,278 @@ body.ps-fs-lock .notice-container {
     display: none;
   }
 }
+
+/* One-shot post-update notice. */
+.notice.ps-update-notice-host {
+  width: min(304px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+}
+
+.ps-update-notice {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 4px;
+  border-radius: 12px;
+  box-sizing: border-box;
+}
+
+/* Older Obsidian builds expose the outer `.notice` as messageEl. */
+.notice.ps-update-notice {
+  width: min(304px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+
+.ps-update-notice-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ps-update-notice-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ps-update-notice-name {
+  font-size: var(--font-ui-medium);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ps-update-notice-version {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.ps-update-notice-description {
+  /* Obsidian's notice surface is dark in both themes; inherit its foreground. */
+  color: inherit;
+  font-size: var(--font-ui-medium);
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.ps-update-notice-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ps-update-notice-actions button {
+  max-width: 100%;
+}
+
+/* Read-only current-version row in Settings > About. */
+.ps-version-value {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+
+/* Release-notes dialog. */
+.modal.ps-updates-modal {
+  width: 720px;
+  max-width: calc(100vw - 32px);
+}
+
+.ps-updates-modal .ps-updates-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: min(78vh, 800px);
+  padding: 24px 24px 18px;
+  overflow: hidden;
+}
+
+.ps-updates-header {
+  flex: none;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.ps-updates-header h2 {
+  margin: 0 0 4px;
+  color: var(--text-normal);
+  font-size: var(--font-ui-large);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ps-updates-subtitle {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+}
+
+.ps-updates-body {
+  flex: 1 1 auto;
+  min-height: 220px;
+  padding: 16px 4px 16px 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.ps-updates-body.is-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ps-updates-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 220px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.ps-updates-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--background-modifier-border);
+  border-top-color: var(--interactive-accent);
+  border-radius: 50%;
+  animation: ps-updates-spin 0.8s linear infinite;
+}
+
+@keyframes ps-updates-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ps-updates-unavailable {
+  max-width: 400px;
+  padding: 36px 16px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-medium);
+  line-height: 1.6;
+  text-align: center;
+}
+
+.ps-updates-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ps-updates-card {
+  padding: 18px 20px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+  background: var(--background-primary);
+}
+
+.ps-updates-card.is-current {
+  border-color: var(--interactive-accent);
+}
+
+.ps-updates-current {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  background: var(--background-modifier-hover);
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.ps-updates-modal .ps-updates-markdown h1 {
+  margin: 0 0 12px;
+  padding: 0;
+  border: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-large);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ps-updates-modal .ps-updates-markdown h2 {
+  margin: 16px 0 6px;
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ps-updates-modal .ps-updates-markdown p {
+  margin: 8px 0;
+  line-height: 1.6;
+}
+
+.ps-updates-modal .ps-updates-markdown ul {
+  margin: 6px 0 10px;
+  padding-inline-start: 22px;
+}
+
+.ps-updates-modal .ps-updates-markdown li {
+  margin: 4px 0;
+  line-height: 1.55;
+}
+
+.ps-updates-modal .ps-updates-markdown hr {
+  margin: 14px 0;
+  border: none;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.ps-updates-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.ps-updates-github {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
+
+.ps-updates-github-icon {
+  display: flex;
+  align-items: center;
+}
+
+.ps-updates-github-icon .svg-icon {
+  width: 14px;
+  height: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-updates-spinner {
+    animation: none;
+  }
+}

@@ -11,6 +11,7 @@ import {
 import { PumlView, VIEW_TYPE_PUML } from "./views/puml-view";
 import { DiagramTypeModal } from "./modals/diagram-type-modal";
 import { ColorPickerModal } from "./modals/color-picker-modal";
+import { WhatsNewModal } from "./modals/whats-new-modal";
 import {
   buildPlantUmlBlock,
   DiagramTemplate,
@@ -62,6 +63,13 @@ import {
 import { t } from "./i18n";
 import { formatPlantUmlColor } from "./colors";
 import { PumlEmbed } from "./embeds/puml-embed";
+import {
+  compareVersions,
+  type ReleaseNotesQuery,
+  UPDATE_NOTICE_DELAY_MS,
+} from "./release-notes";
+import { UpdateNotesService } from "./update-notes-service";
+import { showUpdateNotice } from "./update-notice";
 
 const PUML_EXTENSIONS = ["puml", "plantuml", "pu"];
 
@@ -127,12 +135,15 @@ export default class PlantUmlScribePlugin extends Plugin {
   private stdlibManager: StdlibManager | null = null;
   private previousStdlibLoader: unknown = undefined;
   private stdlibLoaderRef: unknown = undefined;
+  private readonly updateNotes = new UpdateNotesService();
+  private unloading = false;
 
   get isTakingOverExtensions(): boolean {
     return this.extensionsRegistered;
   }
 
   async onload(): Promise<void> {
+    this.unloading = false;
     await this.loadSettings();
     this.installFileLoader();
     this.stdlibManager = new StdlibManager({
@@ -218,9 +229,12 @@ export default class PlantUmlScribePlugin extends Plugin {
         );
       }),
     );
+
+    this.scheduleUpdateNoticeCheck();
   }
 
   onunload(): void {
+    this.unloading = true;
     closeFullscreenDiagram();
     if (this.embedRegistry) {
       try {
@@ -266,10 +280,73 @@ export default class PlantUmlScribePlugin extends Plugin {
     if (!["left", "center", "right"].includes(this.settings.diagramAlignment)) {
       this.settings.diagramAlignment = "left";
     }
+    if (typeof this.settings.lastSeenVersion !== "string") {
+      this.settings.lastSeenVersion = "";
+    }
   }
 
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
+  }
+
+  /** Opens release notes loaded from GitHub only when the user asks for them. */
+  openWhatsNew(query: ReleaseNotesQuery): void {
+    new WhatsNewModal(
+      this.app,
+      this.updateNotes,
+      query,
+      this.manifest.version,
+    ).open();
+  }
+
+  openRecentReleaseNotes(): void {
+    this.openWhatsNew({ kind: "recent" });
+  }
+
+  private scheduleUpdateNoticeCheck(): void {
+    this.app.workspace.onLayoutReady(() => {
+      if (this.unloading) return;
+      const timer = window.setTimeout(() => {
+        if (!this.unloading) void this.checkForUpdateNotice();
+      }, UPDATE_NOTICE_DELAY_MS);
+      this.register(() => window.clearTimeout(timer));
+    });
+  }
+
+  private async checkForUpdateNotice(): Promise<void> {
+    const currentVersion = this.manifest.version;
+    const previousVersion = this.settings.lastSeenVersion;
+    if (!previousVersion) {
+      await this.rememberCurrentVersion(currentVersion);
+      return;
+    }
+
+    const comparison = compareVersions(currentVersion, previousVersion);
+    if (comparison === null || comparison <= 0) {
+      if (previousVersion !== currentVersion) {
+        await this.rememberCurrentVersion(currentVersion);
+      }
+      return;
+    }
+
+    await this.rememberCurrentVersion(currentVersion);
+    if (this.unloading) return;
+    showUpdateNotice(this, currentVersion, () => {
+      this.openWhatsNew({
+        kind: "updated",
+        fromVersion: previousVersion,
+        throughVersion: currentVersion,
+      });
+    });
+  }
+
+  private async rememberCurrentVersion(version: string): Promise<void> {
+    this.settings.lastSeenVersion = version;
+    try {
+      await this.saveSettings();
+    } catch (error) {
+      console.error("PlantUML Scribe: failed to save last seen version", error);
+    }
   }
 
   /** Whether Obsidian currently uses a dark appearance. */

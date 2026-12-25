@@ -43,6 +43,12 @@ engine bundled into the plugin — fully local, offline, no Java or server.
   white background), a download button (SVG / PNG through the export dialog),
   a reset-view button (also double-click or `0`) and keyboard shortcuts (`+`,
   `-`, `Esc`).
+- **Release notes** — after the plugin updates and a new version loads, a
+  one-time notice offers to show what changed. Clicking **View what's new**
+  fetches public release notes from GitHub only at that moment. The
+  **About** section in Settings offers the same view at any time,
+  with up to the 5 most recent stable releases shown in Chinese or English.
+  Fresh installs do not show an automatic update notice.
 - **Completion and hover** — diagram templates, keywords, arrows, preprocessor
   directives, `skinparam` keys/values (including `skinparam xxx { BorderColor
   … FontSize … }` block properties and values such as `sequenceMessageAlign
@@ -160,9 +166,12 @@ Add `Kulei007/obsidian-plantuml-scribe` in [BRAT](https://github.com/TfTHacker/o
 | Resolve local `!include` files from the vault | On | Lets `!include ./file.puml` read vault files relative to the diagram. |
 | C4 standard library | status + button | Shows whether C4 data is loaded; the button downloads or updates `lib/c4.json`. |
 | Standard library data source URL | this repo's `stdlib/c4.json` | Pure JSON source for the C4 data; the default falls back to the jsDelivr mirror automatically. |
+| What's new | — | A button under **About**; on click, fetches notes for up to the 5 most recent stable releases from GitHub |
 
 The settings UI follows Obsidian's interface language (English or Simplified
 Chinese) and switches automatically with the app language.
+**What's new** is read-only: it never checks for or installs plugin updates and
+only goes online when the button is clicked.
 
 ## Coexistence with other PlantUML plugins
 
@@ -177,7 +186,28 @@ the takeover setting.
   offline, no Java, no server.
 - The bundled engine adds about 4.9 MB to `main.js`; the plugin is desktop only
   (`isDesktopOnly`).
-- No data leaves your vault. Local includes read only files inside the vault.
+- Apart from the on-demand release-notes request described under **Network &
+  privacy**, no data leaves your vault. Local includes read only files inside
+  the vault.
+
+## Network & privacy
+
+- The plugin does not poll in the background or check versions automatically.
+  Only when the user clicks **View what's new** does it use Obsidian's
+  `requestUrl` to fetch the public
+  `api.github.com/repos/Kulei007/obsidian-plantuml-scribe/releases` endpoint.
+- The request only reads this plugin's public release titles, bodies and
+  links. It does not send notes, vault contents, settings or user identifiers,
+  and does not need a GitHub token.
+- Fetched notes are used only to render the dialog. Successful responses are
+  cached briefly in memory (about 5 minutes); notes are never written to
+  `data.json` or the vault. Only a last-seen version marker for the one-time
+  update notice is stored in the plugin data file, which also holds the
+  plugin's settings.
+- Failed, timed-out or malformed responses show a fallback message with a link
+  to GitHub.
+- The plugin's own updates remain managed by Obsidian or BRAT. This feature
+  only displays release notes.
 
 ## Development
 

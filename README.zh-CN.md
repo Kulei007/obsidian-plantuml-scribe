@@ -31,6 +31,10 @@ PlantUML Scribe 是一个 Obsidian 插件：为 `.puml` / `.plantuml` / `.pu` �
   指针为锚点的滚轮缩放（50%–400%，按缩放后的实际尺寸重绘矢量 SVG，浅色图自动加白底，
   放大始终无损清晰）、下载（SVG / PNG 导出弹窗）、重置视图（按钮、双击或 `0`）以及
   快捷键（`+`、`-`、`Esc`）。
+- **更新内容** —— 插件更新并加载新版本后，会显示一次更新成功提示；点击提示中的
+  「查看更新内容」时才从 GitHub 读取公开的 Release 说明。设置页的
+  「关于」也提供随时查看的入口，最多展示最近 5 个正式版本的双语说明。
+  首次安装不会自动弹出更新提示。
 - **补全与悬浮提示** —— 图类型模板、关键字、箭头、预处理指令、`skinparam` 键/值
   （含 `skinparam xxx { BorderColor … FontSize … }` 块内属性与 `sequenceMessageAlign
   center`、`sequenceDividerFontStyle bold`、`shadowing false` 等取值）、`<style>`
@@ -122,8 +126,10 @@ PlantUML Scribe 是一个 Obsidian 插件：为 `.puml` / `.plantuml` / `.pu` �
 | 解析 vault 内的本地 `!include` 文件 | 开 | 允许 `!include ./file.puml` 按图文件目录读取 vault 内文件 |
 | C4 标准库 | 状态 + 按钮 | 显示 C4 数据是否已加载；按钮用于下载 / 更新 `lib/c4.json` |
 | 标准库数据源 URL | 本仓库 `stdlib/c4.json` | C4 数据的纯 JSON 来源；默认地址失败时自动回退 jsDelivr 镜像 |
+| 更新内容 | — | 「关于」中的按钮；点击后从 GitHub 查看最近最多 5 个正式版本的说明 |
 
 设置界面跟随 Obsidian 界面语言（简体中文 / English），随应用语言自动切换。
+「更新内容」是只读入口，不会自动检查或安装插件更新；只有点击按钮后才联网。
 
 ## 与其他 PlantUML 插件共存
 
@@ -135,7 +141,21 @@ PlantUML Scribe 是一个 Obsidian 插件：为 `.puml` / `.plantuml` / `.pu` �
 
 - 渲染使用内置 `@plantuml/core` 引擎与 Graphviz 布局，离线可用，无需 Java 或服务端。
 - 引擎使 `main.js` 约 4.9MB；仅桌面端（`isDesktopOnly`）。
-- 不向 vault 之外发送任何数据；本地 include 只读取 vault 内文件。
+- 除下文「网络与隐私」所述的主动点击查看更新说明外，不向 vault 之外发送任何数据；
+  本地 include 只读取 vault 内文件。
+
+## 网络与隐私
+
+- 插件不会在后台轮询，也不会自动检查版本。只有用户点击「查看更新内容」时，
+  才通过 Obsidian 的 `requestUrl` 请求 GitHub 公开的
+  `api.github.com/repos/Kulei007/obsidian-plantuml-scribe/releases` 接口。
+- 请求只用于读取该插件的公开 Release 标题、正文和链接；不会发送笔记、Vault
+  内容、设置或用户标识，也不需要 GitHub Token。
+- 获取到的正文仅用于当前弹窗渲染。成功结果只在内存中短暂缓存（约 5 分钟），
+  不会写入 `data.json` 或 Vault；仅有用于一次性更新提示的「上次已见版本」
+  标记会保存到插件数据（该文件同时保存你的插件设置）。
+- 请求失败、超时或响应无效时会显示降级提示，并提供前往 GitHub 的链接。
+- 插件自身的更新仍由 Obsidian 或 BRAT 管理；本功能只负责查看更新说明。
 
 ## 开发
 
