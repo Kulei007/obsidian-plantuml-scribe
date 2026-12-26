@@ -1639,18 +1639,46 @@ body.ps-fs-lock .notice-container {
   border-color: var(--interactive-accent);
 }
 
+.ps-updates-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ps-updates-version,
 .ps-updates-current {
   display: inline-flex;
   align-items: center;
-  margin-bottom: 8px;
-  padding: 1px 8px;
-  border: 1px solid var(--background-modifier-border);
   border-radius: 999px;
-  background: var(--background-modifier-hover);
-  color: var(--text-accent);
   font-size: var(--font-ui-smaller);
   font-weight: 600;
   line-height: 1.6;
+  white-space: nowrap;
+}
+
+.ps-updates-version {
+  padding: 1px 10px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-updates-current {
+  padding: 1px 8px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-modifier-hover);
+  color: var(--text-accent);
+}
+
+.ps-updates-date {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  white-space: nowrap;
 }
 
 .ps-updates-modal .ps-updates-markdown h1 {
