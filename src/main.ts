@@ -28,6 +28,8 @@ import { mdColorSwatches } from "./editor/color-swatches";
 import { createCodeCompletionKeys } from "./editor/completion-keys";
 import { floatingMenuTypingFilter } from "./editor/floating-menu";
 import { snippetViewTracker } from "./editor/snippets";
+import { extractSymbolsWithIncludes } from "./editor/include-symbols";
+import type { PlantUmlSymbol } from "./analysis/symbols";
 import {
   canonicalQuotePrefix,
   isInPlantUmlContent,
@@ -137,6 +139,11 @@ export default class PlantUmlScribePlugin extends Plugin {
   private stdlibLoaderRef: unknown = undefined;
   private readonly updateNotes = new UpdateNotesService();
   private unloading = false;
+  /** Text cache for local `!include` targets, used by symbol completion. */
+  private readonly includeTextCache = new Map<string, string>();
+  private readonly includeTextPending = new Set<string>();
+  /** Bumped whenever the include text cache changes (invalidates symbol caches). */
+  includeCacheVersion = 0;
 
   get isTakingOverExtensions(): boolean {
     return this.extensionsRegistered;
@@ -227,6 +234,22 @@ export default class PlantUmlScribePlugin extends Plugin {
             .setSection("action-primary")
             .onClick(() => void this.createPlantUmlFile(folder)),
         );
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on("modify", (file) => {
+        this.invalidateIncludeText(file.path);
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on("delete", (file) => {
+        this.invalidateIncludeText(file.path);
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => {
+        this.invalidateIncludeText(file.path);
+        this.invalidateIncludeText(oldPath);
       }),
     );
 
@@ -578,6 +601,45 @@ export default class PlantUmlScribePlugin extends Plugin {
   /** Existence probe used by the static `!include` check. */
   includeExists(path: string, from: string | null, sourcePath: string): boolean {
     return this.resolveIncludeVaultPath(path, from, sourcePath) !== null;
+  }
+
+  /**
+   * Synchronous cache read of a vault file used as a local `!include` target.
+   * The first call schedules an async read and returns null; once the read
+   * settles the cache version bumps so symbol caches refresh on the next
+   * completion request.
+   */
+  getIncludeTextCached(path: string): string | null {
+    const cached = this.includeTextCache.get(path);
+    if (cached !== undefined) return cached;
+    if (!this.includeTextPending.has(path)) {
+      this.includeTextPending.add(path);
+      void this.app.vault.adapter.read(path).then(
+        (text) => {
+          this.includeTextPending.delete(path);
+          this.includeTextCache.set(path, text);
+          this.includeCacheVersion++;
+        },
+        () => {
+          this.includeTextPending.delete(path);
+        },
+      );
+    }
+    return null;
+  }
+
+  invalidateIncludeText(path: string): void {
+    if (this.includeTextCache.delete(path)) this.includeCacheVersion++;
+  }
+
+  /** Symbols of `code` plus locally included files, for completion and hover. */
+  symbolsForSource(code: string, sourcePath: string): PlantUmlSymbol[] {
+    return extractSymbolsWithIncludes(code, sourcePath, (target, from) => {
+      const resolved = this.resolveIncludeVaultPath(target, from, sourcePath);
+      if (!resolved) return null;
+      const text = this.getIncludeTextCached(resolved);
+      return text === null ? null : { path: resolved, text };
+    });
   }
 
   /** Installs the engine's local-file loader hook for vault `!include`. */

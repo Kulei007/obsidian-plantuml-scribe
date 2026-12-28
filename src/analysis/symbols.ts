@@ -216,9 +216,9 @@ const RELATION_KIND_BY_DIAGRAM: Record<string, SymbolKind> = {
 /**
  * Lightweight PlantUML symbol extraction (zero dependencies, pure function).
  * Covers declarations across diagram kinds plus sequence message endpoints,
- * class members and `!define` macros. Used for completion and hover.
+ * class members and `!define`/`!procedure`/`!function` macros.
  */
-export function extractSymbols(code: string): PlantUmlSymbol[] {
+function extractSymbolsUncached(code: string): PlantUmlSymbol[] {
   if (!code.trim()) return [];
 
   const diagramKind = classifyPlantUml(code);
@@ -231,6 +231,22 @@ export function extractSymbols(code: string): PlantUmlSymbol[] {
   lines.forEach((raw, index) => {
     const lineNo = index + 1;
     if (!raw.trim()) return;
+
+    // Preprocessor macros: `!define`, `!procedure`, `!function` and the
+    // `!unquoted` variants. Identifiers may contain Unicode letters.
+    const define = /^\s*!define\s+([\p{L}_$][\p{L}\p{N}_$]*)/u.exec(raw);
+    if (define) {
+      addSymbol(symbols, { name: define[1], kind: "define", line: lineNo });
+      return;
+    }
+    const macro =
+      /^\s*!(?:unquoted\s+)?(?:procedure|function|method)\s+([\p{L}_$][\p{L}\p{N}_$]*)/u.exec(
+        raw,
+      );
+    if (macro) {
+      addSymbol(symbols, { name: macro[1], kind: "define", line: lineNo });
+      return;
+    }
 
     // Braces in a state diagram nest states; they are not member lists.
     // Let state declarations and transitions inside a composite state go
@@ -253,7 +269,9 @@ export function extractSymbols(code: string): PlantUmlSymbol[] {
         !/^(?:--|\.\.|==|\|\|)/.test(trimmed) &&
         !/^(?:hide|show|class|state|note|skinparam)\b/i.test(trimmed)
       ) {
-        const member = /^([+\-#~]?\s*[A-Za-z_][\w.$-]*)/.exec(trimmed);
+        // Unicode member names, including methods with parameters: stop at
+        // `(` so `getName()` registers as `getName`.
+        const member = /^([+\-#~]?\s*[\p{L}_][\p{L}\p{N}_.$]*)/u.exec(trimmed);
         if (member) {
           addSymbol(symbols, {
             name: member[1].replace(/^[+\-#~]\s*/, ""),
@@ -265,12 +283,6 @@ export function extractSymbols(code: string): PlantUmlSymbol[] {
       }
       containerDepth += opens;
       if (containerDepth <= 0) container = null;
-      return;
-    }
-
-    const define = /^\s*!define\s+([A-Za-z_][\w]*)/.exec(raw);
-    if (define) {
-      addSymbol(symbols, { name: define[1], kind: "define", line: lineNo });
       return;
     }
 
@@ -347,4 +359,23 @@ export function extractSymbols(code: string): PlantUmlSymbol[] {
   });
 
   return Array.from(symbols.values());
+}
+
+// Completion and hover re-extract the same fence/document text repeatedly
+// (e.g. several triggers on one doc version, or unrelated edits elsewhere in
+// the note). Results are pure, so a small LRU keyed by the source text is safe.
+const SYMBOL_CACHE_LIMIT = 32;
+const symbolCache = new Map<string, PlantUmlSymbol[]>();
+
+/** Cached wrapper of the pure symbol extractor. */
+export function extractSymbols(code: string): PlantUmlSymbol[] {
+  const cached = symbolCache.get(code);
+  if (cached) return cached;
+  const result = extractSymbolsUncached(code);
+  if (symbolCache.size >= SYMBOL_CACHE_LIMIT) {
+    const oldest = symbolCache.keys().next().value;
+    if (oldest !== undefined) symbolCache.delete(oldest);
+  }
+  symbolCache.set(code, result);
+  return result;
 }

@@ -1,5 +1,3 @@
-import { stripPlantUmlComments } from "../templates";
-
 export interface PlantUmlBlockContext {
   inStyleBlock: boolean;
   /** Brace nesting depth inside the `<style>` block at the cursor line. */
@@ -8,6 +6,72 @@ export interface PlantUmlBlockContext {
   styleSelector: string | null;
   /** Name of the enclosing `skinparam xxx { ... }` block, if any. */
   skinparamBlock: string | null;
+  /** Whether the cursor line starts inside a `/' ... '/` block comment. */
+  inBlockComment: boolean;
+}
+
+export interface PlantUmlCommentScan {
+  /** Line text with comments replaced by spaces. */
+  cleaned: string;
+  /** Block-comment state at the end of the line. */
+  inBlockComment: boolean;
+}
+
+/**
+ * Strips PlantUML comments from a single line while carrying the multi-line
+ * `/' ... '/` block-comment state. Single-quote line comments follow the same
+ * rule as `stripPlantUmlComments`: a `'` at the line start or after whitespace,
+ * followed by whitespace or end of line.
+ */
+export function stripPlantUmlCommentsWithState(
+  line: string,
+  inBlockComment: boolean,
+): PlantUmlCommentScan {
+  let out = "";
+  let state = inBlockComment;
+  let i = 0;
+  while (i < line.length) {
+    if (state) {
+      const close = line.indexOf("'/", i);
+      if (close === -1) {
+        out += " ";
+        break;
+      }
+      out += " ";
+      state = false;
+      i = close + 2;
+      continue;
+    }
+    if (line[i] === "/" && line[i + 1] === "'") {
+      out += " ";
+      state = true;
+      i += 2;
+      continue;
+    }
+    if (
+      line[i] === "'" &&
+      (i === 0 || /\s/.test(line[i - 1])) &&
+      (i + 1 >= line.length || /\s/.test(line[i + 1]))
+    ) {
+      break;
+    }
+    out += line[i];
+    i++;
+  }
+  return { cleaned: out, inBlockComment: state };
+}
+
+/**
+ * Whether the text before the cursor is inside a block comment. Pass the
+ * `inBlockComment` state at the start of the current line (as returned by
+ * `getPlantUmlBlockContext` for that line).
+ */
+export function isInBlockCommentBefore(
+  before: string,
+  lineStartsInBlockComment: boolean,
+): boolean {
+  return stripPlantUmlCommentsWithState(before, lineStartsInBlockComment)
+    .inBlockComment;
 }
 
 /**
@@ -24,13 +88,16 @@ export function getPlantUmlBlockContext(
   let styleStack: Array<string | null> = [];
   let skinDepth = 0;
   let blockName: string | null = null;
+  let inBlockComment = false;
   const limit = Math.max(0, Math.min(lineIndex, lines.length));
 
   for (let i = 0; i < limit; i++) {
     const raw = lines[i];
     // Ignore tag-like text inside comments, e.g. a note that documents
     // `<style>` usage must not make later directives look like style rules.
-    const cleaned = stripPlantUmlComments(raw);
+    const scan = stripPlantUmlCommentsWithState(raw, inBlockComment);
+    inBlockComment = scan.inBlockComment;
+    const cleaned = scan.cleaned;
     const tagRe = /<\/?style\b[^>]*>/gi;
     let tag: RegExpExecArray | null;
     while ((tag = tagRe.exec(cleaned)) !== null) {
@@ -101,5 +168,6 @@ export function getPlantUmlBlockContext(
         ? styleStack[styleStack.length - 1]
         : null,
     skinparamBlock: skinDepth > 0 ? blockName : null,
+    inBlockComment,
   };
 }

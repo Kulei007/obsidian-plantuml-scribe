@@ -5,6 +5,7 @@ import {
   startCompletion,
 } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
+import type { Text } from "@codemirror/state";
 import type { App } from "obsidian";
 import {
   ARROWS,
@@ -19,17 +20,17 @@ import {
   STYLE_PROPERTY_INFO,
   STYLE_SELECTOR_INFO,
   isColorSkinparam,
-  isKnownSkinparamKey,
-  isStyleKeyword,
-  isStyleProperty,
-  isStyleSelector,
   keywordsForKind,
   pragmaValuesFor,
   skinparamValuesFor,
   styleCandidatesFor,
   styleValuesFor,
 } from "../analysis/plantuml-catalog";
-import { getPlantUmlBlockContext } from "../analysis/plantuml-context";
+import {
+  getPlantUmlBlockContext,
+  isInBlockCommentBefore,
+  type PlantUmlBlockContext,
+} from "../analysis/plantuml-context";
 import { findThemes } from "../analysis/plantuml-themes";
 import {
   isSupportedStdlib,
@@ -59,6 +60,7 @@ import {
   openFloatingMenu,
 } from "./floating-menu";
 import {
+  fenceCodeLines,
   getCachedPumlFences,
   stripQuotePrefix,
 } from "./puml-fence";
@@ -68,6 +70,12 @@ import {
   snippetCompletionWithIndent,
 } from "./snippets";
 import { openColorMenu } from "./color-menu";
+import {
+  localIncludeCandidates,
+  localThemeDirCandidates,
+  resolveCompletionQuery,
+  type CompletionQuery,
+} from "./completion-core";
 
 const KIND_TO_COMPLETION: Record<SymbolKind, string> = {
   participant: "variable",
@@ -464,98 +472,255 @@ function templateBlockText(template: DiagramTemplate): string {
   return `${template.start}\n${template.body}\n${template.end}`;
 }
 
-/**
- * Code-area floating menu items for Markdown notes (four-key trigger):
- * symbols → keywords → directives → arrows → templates (at line start).
- */
-export function floatingCodeItems(
-  view: EditorView,
-  pos: number,
-  app?: App,
+/** Prefix filter shared by floating candidate menus. */
+export function filterFloatingItems(
+  items: FloatingMenuItem[],
+  typed: string,
 ): FloatingMenuItem[] {
-  const doc = view.state.doc;
-  const fence = getCachedPumlFences(doc).find(
-    (item) => pos >= item.contentFrom && pos <= item.contentTo,
+  if (!typed) return items;
+  const lower = typed.toLowerCase();
+  return items.filter(
+    (item) =>
+      item.label.toLowerCase().startsWith(lower) ||
+      (item.name ?? "").toLowerCase().startsWith(lower),
   );
-  if (!fence) return [];
+}
 
-  const line = doc.lineAt(pos);
-  const { prefix } = stripQuotePrefix(line.text, fence.quoteDepth);
-  const atLineStart = line.text.slice(prefix.length, pos - line.from).trim() === "";
+function localIncludeItems(
+  app: App | undefined,
+  sourcePath: string,
+  prefix: string,
+): FloatingMenuItem[] {
+  return localIncludeCandidates(vaultFilePaths(app), sourcePath, prefix)
+    .slice(0, 30)
+    .map((candidate) => ({
+      label: candidate.label,
+      insert: candidate.label,
+      name: candidate.path,
+      detail: t("completion.localFileDetail"),
+    }));
+}
 
-  const lines: string[] = [];
-  for (let i = fence.contentStartLine; i <= fence.contentEndLine; i++) {
-    lines.push(stripQuotePrefix(doc.line(i + 1).text, fence.quoteDepth).rest);
-  }
-  const fenceCode = lines.join("\n");
-  const kind = classifyPlantUml(fenceCode);
+function localThemeDirItems(
+  app: App | undefined,
+  sourcePath: string,
+  prefix: string,
+): FloatingMenuItem[] {
+  return localThemeDirCandidates(vaultFilePaths(app), sourcePath, prefix)
+    .slice(0, 40)
+    .map((candidate) => ({
+      label: candidate.label,
+      insert: candidate.label,
+      name: candidate.path,
+      detail: t("completion.themeDirDetail"),
+    }));
+}
 
-  const relativeLine = line.number - 1 - fence.contentStartLine;
-  const blockCtx = getPlantUmlBlockContext(lines, relativeLine);
-  if (blockCtx.inStyleBlock) {
-    const lineBefore = line.text.slice(
-      prefix.length,
-      Math.max(prefix.length, pos - line.from),
-    );
-    const styleLine = /^\s*([A-Za-z][\w-]*)\s+(.*)$/.exec(lineBefore);
-    if (styleLine) {
-      const key = styleLine[1];
-      const rest = styleLine[2];
-      if (isStyleSelector(key) && rest.trim() === "") {
-        return styleBlockOpenerItems(app);
-      }
-      if (/^[\w-]*$/.test(rest.trim())) {
-        const values = styleValueItems(key, app);
-        if (values.length > 0) return values;
-      }
-    }
-    const candidates = styleCandidatesFor(blockCtx.styleSelector);
-    return styleKeywordItems(
-      app,
-      blockCtx.styleSelector !== null,
-      candidates,
-    );
-  }
-
-  const codeBefore = line.text.slice(
-    prefix.length,
-    Math.max(prefix.length, pos - line.from),
-  );
-  const pragmaValue = /^\s*!pragma\s+([\w-]+)\s+([\w-]*)$/.exec(codeBefore);
-  if (pragmaValue) {
-    const typed = pragmaValue[2].toLowerCase();
-    const values = pragmaValueItems(pragmaValue[1]).filter((item) =>
-      item.label.toLowerCase().startsWith(typed),
-    );
-    if (values.length > 0) return values;
-  }
-  const pragmaName = /^\s*!pragma\s+([\w-]*)$/.exec(codeBefore);
-  if (pragmaName) {
-    const typed = pragmaName[1].toLowerCase();
-    const menu = pragmaItems().filter((item) =>
-      item.label.toLowerCase().startsWith(typed),
-    );
-    if (menu.length > 0) return menu;
-  }
-
-  const items: FloatingMenuItem[] = [];
+/** Floating-menu symbol entries (identifiers + searchable display names). */
+function symbolFloatingItems(symbols: PlantUmlSymbol[]): FloatingMenuItem[] {
   const keywordNames = new Set([...KEYWORDS, ...DIRECTIVES]);
   const seen = new Set<string>();
-  for (const symbol of extractSymbols(fenceCode)) {
+  const seenLabels = new Set<string>();
+  const items: FloatingMenuItem[] = [];
+  for (const symbol of symbols) {
     if (symbol.kind === "member") continue;
     if (seen.has(symbol.name) || keywordNames.has(symbol.name)) continue;
     seen.add(symbol.name);
+    const detail = t("completion.symbolDetail", {
+      kind: symbolKindLabel(symbol.kind),
+      line: symbol.line,
+    });
     items.push({
       label: symbol.name,
       insert: symbol.name,
       name: symbol.label,
+      detail,
+    });
+    const display = (symbol.label ?? "").trim();
+    if (
+      display &&
+      display !== symbol.name &&
+      !keywordNames.has(display) &&
+      !seen.has(display) &&
+      !seenLabels.has(display)
+    ) {
+      seenLabels.add(display);
+      items.push({
+        label: display,
+        insert: symbol.name,
+        name: symbol.name,
+        detail,
+      });
+    }
+  }
+  return items;
+}
+
+function memberFloatingItems(
+  symbols: PlantUmlSymbol[],
+  container: string,
+): FloatingMenuItem[] {
+  const wanted = container.toLowerCase();
+  const seen = new Set<string>();
+  const items: FloatingMenuItem[] = [];
+  for (const symbol of symbols) {
+    if (symbol.kind !== "member") continue;
+    if ((symbol.container ?? "").toLowerCase() !== wanted) continue;
+    if (seen.has(symbol.name)) continue;
+    seen.add(symbol.name);
+    items.push({
+      label: symbol.name,
+      insert: symbol.name,
       detail: t("completion.symbolDetail", {
         kind: symbolKindLabel(symbol.kind),
         line: symbol.line,
       }),
     });
   }
+  return items;
+}
 
+function skinparamBlockKeyItems(app?: App): FloatingMenuItem[] {
+  return SKINPARAM_BLOCK_KEYS.map((key) => {
+    const item: FloatingMenuItem = {
+      label: key,
+      insert: `${key} `,
+      detail: skinparamDetail(key),
+    };
+    const values = skinparamValueItems(key, app);
+    if (values.length > 0) item.values = values;
+    return item;
+  });
+}
+
+/** Symbols of every PlantUML fence in the Markdown document. */
+function fenceSymbols(doc: Text): PlantUmlSymbol[] {
+  const symbols: PlantUmlSymbol[] = [];
+  for (const fence of getCachedPumlFences(doc)) {
+    symbols.push(...extractSymbols(fenceCodeLines(doc, fence).join("\n")));
+  }
+  return symbols;
+}
+
+function floatingQueryItems(
+  query: CompletionQuery,
+  blockCtx: PlantUmlBlockContext,
+  symbols: PlantUmlSymbol[],
+  app?: App,
+  sourcePath = "",
+): FloatingMenuItem[] {
+  const typed = query.prefix;
+  switch (query.category) {
+    case "theme":
+      return filterFloatingItems(themeMenuItems(), typed);
+    case "themePath":
+      return localThemeDirItems(app, sourcePath, typed);
+    case "include": {
+      const local = localIncludeItems(app, sourcePath, typed);
+      const stdlib =
+        typed !== "" && !typed.startsWith("<")
+          ? []
+          : filterFloatingItems(stdlibIncludeItems(), typed);
+      return [...local, ...stdlib];
+    }
+    case "pragmaName":
+      return filterFloatingItems(pragmaItems(), typed);
+    case "pragmaValue":
+      return filterFloatingItems(pragmaValueItems(query.key ?? ""), typed);
+    case "skinparamKey":
+      return filterFloatingItems(skinparamKeyItems(app), typed);
+    case "skinparamValue":
+      return filterFloatingItems(skinparamValueItems(query.key ?? "", app), typed);
+    case "skinparamBlockKey":
+      return filterFloatingItems(skinparamBlockKeyItems(app), typed);
+    case "skinparamBlockValue":
+      return filterFloatingItems(skinparamValueItems(query.key ?? "", app), typed);
+    case "styleBlockOpener":
+      return styleBlockOpenerItems(app);
+    case "styleValue":
+      return filterFloatingItems(styleValueItems(query.key ?? "", app), typed);
+    case "styleKeyword":
+      return filterFloatingItems(
+        styleKeywordItems(
+          app,
+          blockCtx.styleSelector !== null,
+          styleCandidatesFor(blockCtx.styleSelector),
+        ),
+        typed,
+      );
+    case "member":
+      return filterFloatingItems(
+        memberFloatingItems(symbols, query.container ?? ""),
+        typed,
+      );
+    case "symbolTarget":
+      return filterFloatingItems(symbolFloatingItems(symbols), typed);
+    default:
+      return [];
+  }
+}
+
+export interface FloatingCompletionResult {
+  items: FloatingMenuItem[];
+  replaceBefore: number;
+}
+
+/**
+ * Context-aware floating completion for Markdown notes: resolves the
+ * completion query with the same shared core as the CM6 popup, then maps it to
+ * floating-menu items. The general (no context) list keeps the four-key order:
+ * symbols → keywords → directives → arrows → templates (at line start).
+ */
+export function getFloatingCompletion(
+  view: EditorView,
+  pos: number,
+  app?: App,
+  sourcePath = "",
+): FloatingCompletionResult {
+  const doc = view.state.doc;
+  const fence = getCachedPumlFences(doc).find(
+    (item) => pos >= item.contentFrom && pos <= item.contentTo,
+  );
+  if (!fence) return { items: [], replaceBefore: 0 };
+
+  const line = doc.lineAt(pos);
+  const { prefix } = stripQuotePrefix(line.text, fence.quoteDepth);
+  const codeBefore = line.text.slice(
+    prefix.length,
+    Math.max(prefix.length, pos - line.from),
+  );
+  const atLineStart = codeBefore.trim() === "";
+
+  const lines = fenceCodeLines(doc, fence);
+  const relativeLine = line.number - 1 - fence.contentStartLine;
+  const blockCtx = getPlantUmlBlockContext(lines, relativeLine);
+  if (
+    blockCtx.inBlockComment ||
+    isInBlockCommentBefore(codeBefore, blockCtx.inBlockComment)
+  ) {
+    return { items: [], replaceBefore: 0 };
+  }
+
+  const query = resolveCompletionQuery(codeBefore, blockCtx);
+  if (query && query.category === "divider") {
+    const kind = classifyPlantUml(lines.join("\n"));
+    return kind === "sequence"
+      ? { items: [dividerMenuItem()], replaceBefore: query.prefix.length }
+      : { items: [], replaceBefore: 0 };
+  }
+
+  const symbols = fenceSymbols(doc);
+  if (query) {
+    const items = floatingQueryItems(query, blockCtx, symbols, app, sourcePath);
+    if (items.length > 0) {
+      return { items, replaceBefore: query.prefix.length };
+    }
+    // Member position without known members falls back to the general list.
+    if (query.category !== "member") return { items: [], replaceBefore: 0 };
+  }
+
+  const kind = classifyPlantUml(lines.join("\n"));
+  const items: FloatingMenuItem[] = symbolFloatingItems(symbols);
   keywordsForKind(kind).forEach((keyword) =>
     items.push(keywordMenuItem(keyword, app, kind)),
   );
@@ -588,7 +753,21 @@ export function floatingCodeItems(
     }
   }
 
-  return items;
+  return { items, replaceBefore: 0 };
+}
+
+/**
+ * Code-area floating menu items for Markdown notes (four-key trigger):
+ * context candidates when the cursor sits in a known construct, otherwise
+ * symbols → keywords → directives → arrows → templates (at line start).
+ */
+export function floatingCodeItems(
+  view: EditorView,
+  pos: number,
+  app?: App,
+  sourcePath = "",
+): FloatingMenuItem[] {
+  return getFloatingCompletion(view, pos, app, sourcePath).items;
 }
 
 function specialCompletionOption(
@@ -684,24 +863,47 @@ function templateOptions(): NamedCompletion[] {
   }));
 }
 
-function symbolOptions(symbols: PlantUmlSymbol[]): Completion[] {
+function symbolOptions(symbols: PlantUmlSymbol[], boost = 1): Completion[] {
   const keywordNames = new Set([...KEYWORDS, ...DIRECTIVES]);
   const seen = new Set<string>();
+  const seenLabels = new Set<string>();
   const options: NamedCompletion[] = [];
 
   for (const symbol of symbols) {
     if (symbol.kind === "member") continue;
     if (seen.has(symbol.name) || keywordNames.has(symbol.name)) continue;
     seen.add(symbol.name);
+    const detail = t("completion.symbolDetail", {
+      kind: symbolKindLabel(symbol.kind),
+      line: symbol.line,
+    });
     options.push({
       label: symbol.name,
       name: symbol.label,
       type: KIND_TO_COMPLETION[symbol.kind],
-      detail: t("completion.symbolDetail", {
-        kind: symbolKindLabel(symbol.kind),
-        line: symbol.line,
-      }),
+      detail,
+      boost,
     });
+    // Display names (e.g. `participant "订单服务" as OS`) are searchable too:
+    // the alias entry shows the display name and inserts the identifier.
+    const display = (symbol.label ?? "").trim();
+    if (
+      display &&
+      display !== symbol.name &&
+      !keywordNames.has(display) &&
+      !seen.has(display) &&
+      !seenLabels.has(display)
+    ) {
+      seenLabels.add(display);
+      options.push({
+        label: display,
+        name: symbol.name,
+        type: KIND_TO_COMPLETION[symbol.kind],
+        detail,
+        apply: symbol.name,
+        boost: Math.max(0, boost - 1),
+      });
+    }
   }
 
   return options;
@@ -832,15 +1034,315 @@ function styleBlockOpenerCompletion(): Completion {
   };
 }
 
+/** Vault file paths; empty when the app/vault does not expose a file list. */
+export function vaultFilePaths(app?: App): string[] {
+  try {
+    const vault = app?.vault as
+      | { getFiles?: () => Array<{ path?: string }> }
+      | undefined;
+    const files = vault?.getFiles?.() ?? [];
+    return files
+      .map((file) => file.path)
+      .filter((path): path is string => typeof path === "string" && path.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function colorPickerCompletion(app?: App): Completion | null {
+  if (!app) return null;
+  return {
+    label: t("completion.colorPickerItem"),
+    type: "constant",
+    detail: t("completion.colorDetail"),
+    apply: (view) => {
+      openColorMenu({
+        app,
+        view,
+        pos: view.state.selection.main.from,
+        showManualHash: false,
+      });
+    },
+  };
+}
+
+function includeOptions(
+  app: App | undefined,
+  sourcePath: string,
+  prefix: string,
+): NamedCompletion[] {
+  const zh = getLocale() === "zh-cn";
+  const options: NamedCompletion[] = localIncludeCandidates(
+    vaultFilePaths(app),
+    sourcePath,
+    prefix,
+  )
+    .slice(0, 30)
+    .map((candidate) => ({
+      label: candidate.label,
+      name: candidate.path,
+      type: "constant",
+      detail: t("completion.localFileDetail"),
+      apply: candidate.label,
+    }));
+
+  for (const item of STDLIB_INCLUDES) {
+    const supported = isSupportedStdlib(stdlibTargetLib(item.path));
+    const option: NamedCompletion = {
+      label: item.path,
+      type: "constant",
+      detail: supported
+        ? t("completion.includeC4")
+        : t("completion.includeStdlib"),
+      apply: item.path,
+    };
+    option.name = zh ? item.zh : item.en;
+    options.push(option);
+  }
+  return options;
+}
+
+function memberOptions(
+  symbols: PlantUmlSymbol[],
+  container: string,
+): NamedCompletion[] {
+  const wanted = container.toLowerCase();
+  const seen = new Set<string>();
+  const options: NamedCompletion[] = [];
+  for (const symbol of symbols) {
+    if (symbol.kind !== "member") continue;
+    if ((symbol.container ?? "").toLowerCase() !== wanted) continue;
+    if (seen.has(symbol.name)) continue;
+    seen.add(symbol.name);
+    options.push({
+      label: symbol.name,
+      type: "property",
+      detail: t("completion.symbolDetail", {
+        kind: symbolKindLabel(symbol.kind),
+        line: symbol.line,
+      }),
+      boost: 2,
+    });
+  }
+  return options;
+}
+
+function valueCompletions(values: string[]): Completion[] {
+  return values.map((value) => ({
+    label: value,
+    type: "constant",
+    detail: t("completion.skinparamValue"),
+  }));
+}
+
+function completionForQuery(
+  query: CompletionQuery,
+  context: CompletionContext,
+  blockCtx: PlantUmlBlockContext,
+  symbols: PlantUmlSymbol[],
+  app?: App,
+  sourcePath = "",
+): CompletionResult | null {
+  const pos = context.pos;
+  const wordValidFor = /^[\w-]*$/;
+  switch (query.category) {
+    case "theme": {
+      const prefix = query.prefix;
+      return {
+        from: pos - prefix.length,
+        options: nameOptions(
+          findThemes(prefix).map((theme) => ({
+            label: theme.name,
+            name: theme.displayName,
+            value: theme.name,
+          })),
+          t("completion.themeDetail"),
+        ),
+        validFor: /^[\w-]*$/,
+      };
+    }
+    case "themePath": {
+      const prefix = query.prefix;
+      const options: NamedCompletion[] = localThemeDirCandidates(
+        vaultFilePaths(app),
+        sourcePath,
+        prefix,
+      )
+        .slice(0, 40)
+        .map((candidate) => ({
+          label: candidate.label,
+          type: "namespace",
+          detail: t("completion.themeDirDetail"),
+          apply: candidate.label,
+        }));
+      return options.length > 0
+        ? { from: pos - prefix.length, options, validFor: /^\S*$/ }
+        : null;
+    }
+    case "include": {
+      const prefix = query.prefix;
+      return {
+        from: pos - prefix.length,
+        options: includeOptions(app, sourcePath, prefix),
+        validFor: /^\S*$/,
+      };
+    }
+    case "pragmaName": {
+      const prefix = query.prefix;
+      return {
+        from: pos - prefix.length,
+        options: pragmaNameOptions(),
+        validFor: wordValidFor,
+      };
+    }
+    case "pragmaValue": {
+      const prefix = query.prefix;
+      return {
+        from: pos - prefix.length,
+        options: (query.values ?? []).map((value) => ({
+          label: value,
+          type: "constant",
+          detail: t("completion.pragmaValue"),
+        })),
+        validFor: wordValidFor,
+      };
+    }
+    case "skinparamKey": {
+      const prefix = query.prefix;
+      return {
+        from: pos - prefix.length,
+        options: SKINPARAM_KEYS.map((key) => ({
+          label: key,
+          type: "property",
+          detail: skinparamDetail(key),
+        })),
+        validFor: /^\w*$/,
+      };
+    }
+    case "skinparamValue": {
+      const prefix = query.prefix;
+      const values = query.values ?? [];
+      if (values.length === 0) {
+        const picker = query.color ? colorPickerCompletion(app) : null;
+        if (!picker) return null;
+        return {
+          from: pos - prefix.length,
+          options: [picker],
+          validFor: /^\w*$/,
+        };
+      }
+      return {
+        from: pos - prefix.length,
+        options: valueCompletions(values),
+        validFor: /^\w*$/,
+      };
+    }
+    case "skinparamBlockKey": {
+      const prefix = query.prefix;
+      if (!prefix && !context.explicit) return null;
+      return {
+        from: pos - prefix.length,
+        options: SKINPARAM_BLOCK_KEYS.map((key) => ({
+          label: key,
+          type: "property",
+          detail: skinparamDetail(key),
+        })),
+        validFor: /^\w*$/,
+      };
+    }
+    case "skinparamBlockValue": {
+      const prefix = query.prefix;
+      const values = query.values ?? [];
+      if (values.length === 0) {
+        const picker = query.color ? colorPickerCompletion(app) : null;
+        if (!picker) return null;
+        return {
+          from: pos - prefix.length,
+          options: [picker],
+          validFor: wordValidFor,
+        };
+      }
+      return {
+        from: pos - prefix.length,
+        options: valueCompletions(values),
+        validFor: wordValidFor,
+      };
+    }
+    case "styleBlockOpener": {
+      return {
+        from: pos,
+        options: [styleBlockOpenerCompletion()],
+        validFor: /^\{?$/,
+      };
+    }
+    case "styleValue": {
+      const prefix = query.prefix;
+      const values = query.values ?? [];
+      if (values.length === 0) {
+        const picker = query.color ? colorPickerCompletion(app) : null;
+        if (!picker) return null;
+        return {
+          from: pos - prefix.length,
+          options: [picker],
+          validFor: wordValidFor,
+        };
+      }
+      return {
+        from: pos - prefix.length,
+        options: valueCompletions(values),
+        validFor: wordValidFor,
+      };
+    }
+    case "styleKeyword": {
+      const prefix = query.prefix;
+      if (!prefix && !context.explicit) return null;
+      const candidates = styleCandidatesFor(blockCtx.styleSelector);
+      const propertyOptions = candidates.properties.map((key) =>
+        stylePropertyCompletion(key, app),
+      );
+      const selectorOptions = candidates.selectors.map((key) =>
+        styleSelectorCompletion(key),
+      );
+      const preferProperties = blockCtx.styleSelector !== null;
+      return {
+        from: pos - prefix.length,
+        options: preferProperties
+          ? [...propertyOptions, ...selectorOptions]
+          : [...selectorOptions, ...propertyOptions],
+        validFor: /^[\w-]*$/,
+      };
+    }
+    case "member": {
+      const options = memberOptions(symbols, query.container ?? "");
+      if (options.length === 0) return null;
+      return {
+        from: pos - query.prefix.length,
+        options,
+        validFor: /^[\p{L}\p{N}_.]*$/u,
+      };
+    }
+    case "symbolTarget": {
+      return {
+        from: pos - query.prefix.length,
+        options: symbolOptions(symbols, 5),
+        validFor: /^[\p{L}\p{N}_.$-]*$/u,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
 /**
- * CM6 completion source for the `.puml` view. Context-aware for
- * `!theme` / `skinparam` / `!pragma` / `!include` / `<style>` and falls back
- * to keywords, directives, arrows, symbols and templates.
+ * CM6 completion source for the `.puml` view. Context resolution is shared
+ * with the Markdown EditorSuggest via `completion-core.ts`; this adapter
+ * only maps the resolved query to CodeMirror completions.
  */
 export function completePlantUml(
   context: CompletionContext,
   symbols: PlantUmlSymbol[] = [],
   app?: App,
+  sourcePath = "",
 ): CompletionResult | null {
   // A filterable floating menu (chained flows) already owns the popup.
   if (isFilterSessionActive()) return null;
@@ -850,231 +1352,42 @@ export function completePlantUml(
   const before = line.text.slice(0, context.pos - line.from);
   const trimmed = before.trimStart();
 
-  if (trimmed.startsWith("'") || trimmed.startsWith("/'")) return null;
-  if ((before.match(/"/g) ?? []).length % 2 === 1) return null;
+  if (trimmed.startsWith("'")) return null;
 
-  const themeContext = /^\s*!theme\s+([\w-]*)$/.exec(before);
-  if (themeContext) {
-    const prefix = themeContext[1];
-    return {
-      from: context.pos - prefix.length,
-      options: nameOptions(
-        findThemes(prefix).map((theme) => ({
-          label: theme.name,
-          name: theme.displayName,
-          value: theme.name,
-        })),
-        t("completion.themeDetail"),
-      ),
-      validFor: /^[\w-]*$/,
-    };
-  }
-
-  const pragmaValueContext = /^\s*!pragma\s+([\w-]+)\s+([\w-]*)$/.exec(before);
-  if (pragmaValueContext) {
-    const values = pragmaValuesFor(pragmaValueContext[1]);
-    const prefix = pragmaValueContext[2];
-    if (values.length > 0) {
-      return {
-        from: context.pos - prefix.length,
-        options: values.map((value) => ({
-          label: value,
-          type: "constant",
-          detail: t("completion.pragmaValue"),
-        })),
-        validFor: /^[\w-]*$/,
-      };
-    }
-  }
-
-  const pragmaContext = /^\s*!pragma\s+([\w-]*)$/.exec(before);
-  if (pragmaContext) {
-    const prefix = pragmaContext[1];
-    return {
-      from: context.pos - prefix.length,
-      options: pragmaNameOptions(),
-      validFor: /^[\w-]*$/,
-    };
-  }
-
-  const includeContext = /^\s*!include(?:_once|_many)?\s+(\S*)$/.exec(before);
-  if (includeContext) {
-    const prefix = includeContext[1];
-    const zh = getLocale() === "zh-cn";
-    const options: NamedCompletion[] = STDLIB_INCLUDES.map((item) => {
-      const supported = isSupportedStdlib(stdlibTargetLib(item.path));
-      const option: NamedCompletion = {
-        label: item.path,
-        type: "constant",
-        detail: supported
-          ? t("completion.includeC4")
-          : t("completion.includeStdlib"),
-        apply: item.path,
-      };
-      option.name = zh ? item.zh : item.en;
-      return option;
-    });
-    return {
-      from: context.pos - prefix.length,
-      options,
-      validFor: /^\S*$/,
-    };
-  }
-
+  // Block context from the lines before the cursor line; it also carries the
+  // multi-line block-comment state (item 3).
   const priorLines: string[] = [];
   for (let i = 1; i < line.number; i++) priorLines.push(doc.line(i).text);
   const blockCtx = getPlantUmlBlockContext(priorLines, priorLines.length);
-
-  if (blockCtx.inStyleBlock) {
-    const styleValueContext = /^\s*([A-Za-z][\w-]*)\s+([\w-]*)$/.exec(before);
-    if (styleValueContext) {
-      const key = styleValueContext[1];
-      const prefix = styleValueContext[2];
-      if (isStyleSelector(key) && prefix === "") {
-        return {
-          from: context.pos,
-          options: [styleBlockOpenerCompletion()],
-          validFor: /^\{?$/,
-        };
-      }
-      if (isStyleProperty(key)) {
-        const values = styleValuesFor(key);
-        if (values.length > 0) {
-          return {
-            from: context.pos - prefix.length,
-            options: values.map((value) => ({
-              label: value,
-              type: "constant",
-              detail: t("completion.skinparamValue"),
-            })),
-            validFor: /^[\w-]*$/,
-          };
-        }
-        if (isColorSkinparam(key)) {
-          return {
-            from: context.pos - prefix.length,
-            options: [
-              {
-                label: t("completion.colorPickerItem"),
-                type: "constant",
-                detail: t("completion.colorDetail"),
-                apply: (view) => {
-                  if (app) {
-                    openColorMenu({
-                      app,
-                      view,
-                      pos: view.state.selection.main.from,
-                      showManualHash: false,
-                    });
-                  }
-                },
-              },
-            ],
-            validFor: /^[\w-]*$/,
-          };
-        }
-      }
-    }
-    const stylePrefix = /[\w-]*$/.exec(before)?.[0] ?? "";
-    if (!stylePrefix && !context.explicit) return null;
-    const candidates = styleCandidatesFor(blockCtx.styleSelector);
-    const propertyOptions = candidates.properties.map((key) =>
-      stylePropertyCompletion(key, app),
-    );
-    const selectorOptions = candidates.selectors.map((key) =>
-      styleSelectorCompletion(key),
-    );
-    const preferProperties = blockCtx.styleSelector !== null;
-    return {
-      from: context.pos - stylePrefix.length,
-      options: preferProperties
-        ? [...propertyOptions, ...selectorOptions]
-        : [...selectorOptions, ...propertyOptions],
-      validFor: /^[\w-]*$/,
-    };
-  }
-
-  const skinparamContext = /^\s*skinparam\s+(\w*)$/.exec(before);
-  if (skinparamContext) {
-    const prefix = skinparamContext[1];
-    return {
-      from: context.pos - prefix.length,
-      options: SKINPARAM_KEYS.map((key) => ({
-        label: key,
-        type: "property",
-        detail: skinparamDetail(key),
-      })),
-      validFor: /^\w*$/,
-    };
-  }
-
-  const skinparamValueContext = /^\s*skinparam\s+(\w+)\s+(\w*)$/.exec(before);
-  if (skinparamValueContext) {
-    const key = skinparamValueContext[1];
-    const prefix = skinparamValueContext[2];
-    const values = skinparamValuesFor(key);
-    if (values.length > 0) {
-      return {
-        from: context.pos - prefix.length,
-        options: values.map((value) => ({
-          label: value,
-          type: "constant",
-          detail: t("completion.skinparamValue"),
-        })),
-        validFor: /^\w*$/,
-      };
-    }
+  if (
+    blockCtx.inBlockComment ||
+    isInBlockCommentBefore(before, blockCtx.inBlockComment)
+  ) {
     return null;
   }
+  if ((before.match(/"/g) ?? []).length % 2 === 1) return null;
 
-  if (blockCtx.skinparamBlock !== null) {
-    const blockValueContext = /^\s*([A-Za-z][\w-]*)\s+([\w-]*)$/.exec(before);
-    if (blockValueContext) {
-      const key = blockValueContext[1];
-      const prefix = blockValueContext[2];
-      if (isKnownSkinparamKey(key) || isStyleKeyword(key)) {
-        const values = skinparamValuesFor(key);
-        if (values.length > 0) {
-          return {
-            from: context.pos - prefix.length,
-            options: values.map((value) => ({
-              label: value,
-              type: "constant",
-              detail: t("completion.skinparamValue"),
-            })),
-            validFor: /^[\w-]*$/,
-          };
-        }
-      }
-    }
-    const blockKeyMatch = /^\s*([A-Za-z_][\w-]*)?$/.exec(before);
-    if (blockKeyMatch) {
-      const prefix = blockKeyMatch[1] ?? "";
-      if (prefix || context.explicit) {
-        return {
-          from: context.pos - prefix.length,
-          options: SKINPARAM_BLOCK_KEYS.map((key) => ({
-            label: key,
-            type: "property",
-            detail: skinparamDetail(key),
-          })),
-          validFor: /^\w*$/,
-        };
-      }
-    }
+  const query = resolveCompletionQuery(before, blockCtx);
+  if (query && query.category !== "divider") {
+    const result = completionForQuery(
+      query,
+      context,
+      blockCtx,
+      symbols,
+      app,
+      sourcePath,
+    );
+    if (result || query.category !== "member") return result;
+    // Member position without matching members: fall back to general words.
   }
 
-  const kind = classifyPlantUml(context.state.doc.toString());
+  const kind = classifyPlantUml(doc.toString());
 
   // Typing `=` / `==` alone on a sequence line offers the divider snippet.
-  const dividerMatch = /=+$/.exec(before);
-  if (
-    kind === "sequence" &&
-    dividerMatch &&
-    before.trim() === dividerMatch[0]
-  ) {
+  if (query?.category === "divider") {
+    if (kind !== "sequence") return null;
     return {
-      from: context.pos - dividerMatch[0].length,
+      from: context.pos - query.prefix.length,
       options: [dividerCompletion()],
       validFor: /^=*$/,
     };
@@ -1114,9 +1427,15 @@ export function completePlantUml(
 export function createPlantUmlCompletionSource(
   getSymbols: () => PlantUmlSymbol[],
   app?: App,
+  getSourcePath?: () => string,
 ) {
   return (context: CompletionContext): CompletionResult | null =>
-    completePlantUml(context, getSymbols(), app);
+    completePlantUml(
+      context,
+      getSymbols(),
+      app,
+      getSourcePath ? getSourcePath() : "",
+    );
 }
 
 /** Keywords export for reuse (tests / helpers). */

@@ -9,8 +9,8 @@ import { indentMore } from "@codemirror/commands";
 import { Extension, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import type { App } from "obsidian";
-import { FloatingMenuItem, openFloatingMenu } from "./floating-menu";
-import { floatingCodeItems } from "./completion";
+import { openFloatingMenu } from "./floating-menu";
+import { getFloatingCompletion } from "./completion";
 import { handleSnippetTab } from "./snippets";
 import { nextLineIndentForDoc } from "./indent-rules";
 import { t } from "../i18n";
@@ -26,6 +26,7 @@ export function createCodeCompletionKeys(
   app: App,
   inPlantUml: (view: EditorView, pos: number) => boolean,
   scopedToFence: boolean,
+  getSourcePath?: () => string,
 ): Extension {
   // Popup opened by a completion trigger key (Tab / Enter / Space / `:`):
   // Tab only asks for candidates; a following Tab must not silently accept
@@ -93,7 +94,15 @@ export function createCodeCompletionKeys(
       return;
     }
     const pos = view.state.selection.main.from;
-    const items: FloatingMenuItem[] = floatingCodeItems(view, pos, app);
+    const sourcePath =
+      (getSourcePath ? getSourcePath() : app.workspace.getActiveFile()?.path) ??
+      "";
+    const { items, replaceBefore } = getFloatingCompletion(
+      view,
+      pos,
+      app,
+      sourcePath,
+    );
     if (items.length > 0) {
       // A single action-only candidate (e.g. the color picker) runs directly.
       if (items.length === 1 && items[0].run && items[0].insert === "") {
@@ -113,6 +122,7 @@ export function createCodeCompletionKeys(
       openFloatingMenu(view, pos, items, {
         filterable: true,
         tabApplies: isValueMenu,
+        replaceBefore,
       });
     }
   };

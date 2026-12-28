@@ -39,7 +39,7 @@ import { snippetViewTracker } from "../editor/snippets";
 import { plantUmlSyntaxHighlight } from "../editor/plantuml-tokens";
 import { plantUmlFoldService } from "../editor/fold";
 import { plantUmlDocumentLinter } from "../editor/diagnostics";
-import { extractSymbols, PlantUmlSymbol } from "../analysis/symbols";
+import { PlantUmlSymbol } from "../analysis/symbols";
 import { ConfirmReplaceModal } from "../modals/confirm-replace-modal";
 import { ExportModal } from "../modals/export-modal";
 import {
@@ -158,6 +158,7 @@ export class PumlView extends TextFileView {
   private renderToken = 0;
   private symbolsDoc: string | null = null;
   private symbolsCache: PlantUmlSymbol[] = [];
+  private symbolsIncludeVersion = -1;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -320,12 +321,18 @@ export class PumlView extends TextFileView {
           floatingMenuTypingFilter(),
           plantUmlClipboardNormalization(),
           snippetViewTracker(),
-          createCodeCompletionKeys(this.plugin.app, () => true, false),
+          createCodeCompletionKeys(
+            this.plugin.app,
+            () => true,
+            false,
+            () => this.file?.path ?? "",
+          ),
           autocompletion({
             override: [
               createPlantUmlCompletionSource(
                 () => this.getSymbols(),
                 this.plugin.app,
+                () => this.file?.path ?? "",
               ),
             ],
             icons: false,
@@ -480,9 +487,16 @@ export class PumlView extends TextFileView {
 
   private getSymbols(): PlantUmlSymbol[] {
     const doc = this.getViewData();
-    if (this.symbolsDoc !== doc) {
+    if (
+      this.symbolsDoc !== doc ||
+      this.symbolsIncludeVersion !== this.plugin.includeCacheVersion
+    ) {
       this.symbolsDoc = doc;
-      this.symbolsCache = extractSymbols(doc);
+      this.symbolsIncludeVersion = this.plugin.includeCacheVersion;
+      this.symbolsCache = this.plugin.symbolsForSource(
+        doc,
+        this.file?.path ?? "",
+      );
     }
     return this.symbolsCache;
   }

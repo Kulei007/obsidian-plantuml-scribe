@@ -6,34 +6,22 @@ import {
   EditorSuggestTriggerInfo,
   TFile,
 } from "obsidian";
-import {
-  DIAGRAM_TEMPLATES,
-  classifyPlantUml,
-} from "../templates";
-import { extractSymbols } from "../analysis/symbols";
+import { DIAGRAM_TEMPLATES, classifyPlantUml } from "../templates";
+import { PlantUmlSymbol } from "../analysis/symbols";
 import {
   ARROWS,
   DIRECTIVES,
   KEYWORDS,
-  PRAGMA_VALUES,
   SKINPARAM_BLOCK_KEYS,
-  SKINPARAM_KEYS,
-  STDLIB_INCLUDES,
-  isKnownSkinparamKey,
-  isStyleKeyword,
   isStyleSelector,
   keywordsForKind,
-  pragmaValuesFor,
-  skinparamValuesFor,
   styleCandidatesFor,
-  styleValuesFor,
 } from "../analysis/plantuml-catalog";
 import {
   getPlantUmlBlockContext,
+  isInBlockCommentBefore,
   type PlantUmlBlockContext,
 } from "../analysis/plantuml-context";
-import { findThemes } from "../analysis/plantuml-themes";
-import { isSupportedStdlib, stdlibTargetLib } from "../stdlib/data";
 import {
   isArrowQuery,
   matchTrailingArrowToken,
@@ -50,14 +38,17 @@ import {
   pragmaValueItems,
   refPositionItems,
   skinparamKeyItems,
+  skinparamValueItems,
   stdlibIncludeItems,
   styleKeywordItems,
   styleValueItems,
   themeMenuItems,
+  vaultFilePaths,
 } from "./completion";
 import {
   isFilterSessionActive,
   isInsertGuardActive,
+  type FloatingMenuItem,
   openFloatingMenu,
 } from "./floating-menu";
 import {
@@ -73,15 +64,21 @@ import {
 import {
   arrowDetail,
   directiveDetail,
-  getLocale,
   keywordDetail,
-  pragmaDetail,
   skinparamDetail,
   styleDetail,
   symbolKindLabel,
   t,
   templateLabel,
 } from "../i18n";
+import {
+  localIncludeCandidates,
+  localThemeDirCandidates,
+  rankCandidates,
+  resolveCompletionQuery,
+  type CompletionQuery,
+} from "./completion-core";
+import { openColorMenu } from "./color-menu";
 import type PlantUmlScribePlugin from "../main";
 
 export interface PlantUmlSuggestion {
@@ -94,22 +91,11 @@ export interface PlantUmlSuggestion {
   matchText: string;
   priority: number;
   order: number;
+  /** Selecting this entry opens the color picker (no text is inserted). */
+  colorPicker?: boolean;
 }
 
-type SuggestionCategory =
-  | "general"
-  | "theme"
-  | "pragma"
-  | "pragmaValue"
-  | "include"
-  | "skinparamKey"
-  | "skinparamValue"
-  | "skinparamBlockKey"
-  | "skinparamBlockValue"
-  | "styleKeyword"
-  | "styleValue";
-
-const TRIGGER_WORD_RE = /([\p{L}_@!<][\p{L}\p{N}_/<>.-]*)$/u;
+const TRIGGER_WORD_RE = /([\p{L}_@!<./][\p{L}\p{N}_/<>.:-]*)$/u;
 const FENCE_CACHE_TTL_MS = 1000;
 
 const KIND_PRIORITY: Record<string, number> = {
@@ -128,7 +114,8 @@ const KIND_PRIORITY: Record<string, number> = {
  * Suggestion popup inside ```plantuml fences in Markdown notes.
  * Obsidian does not consume CodeMirror `languageData` autocomplete sources,
  * so completion is implemented through the public EditorSuggest API, which
- * works in both Live Preview and Source mode.
+ * works in both Live Preview and Source mode. Context resolution and ranking
+ * are shared with the `.puml` CM6 completion source via completion-core.
  */
 export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
   private fenceCache: {
@@ -137,6 +124,7 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     stamp: number;
     fences: FenceLines[];
   } | null = null;
+  private symbolCache: { key: string; symbols: PlantUmlSymbol[] } | null = null;
 
   constructor(private readonly plugin: PlantUmlScribePlugin) {
     super(plugin.app);
@@ -156,13 +144,13 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     // avoid a second stacked suggestion popup.
     if (isFilterSessionActive()) return null;
 
-    const before = editor.getLine(cursor.line).slice(0, cursor.ch);
-    const trimmed = before.trimStart();
-    if (trimmed.startsWith("'") || trimmed.startsWith("/'")) return null;
-    if (!this.findEnclosingFence(editor, file, cursor.line)) return null;
+    const fence = this.findEnclosingFence(editor, file, cursor.line);
+    if (!fence) return null;
+
+    const codeBefore = this.codeBeforeAt(editor, fence, cursor.line, cursor.ch);
 
     // Typing `=` / `==` alone on a sequence line offers the divider snippet.
-    const dividerMatch = /^([ \t]*)(=+)$/.exec(before);
+    const dividerMatch = /^([ \t]*)(=+)$/.exec(codeBefore);
     if (dividerMatch) {
       if (this.getFenceKind(editor, file, cursor.line) !== "sequence") {
         return null;
@@ -177,12 +165,22 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       };
     }
 
+    // Multi-line block comments (`/' … '/`) own no completion: track the state
+    // across lines, not just the current line prefix.
+    const blockCtx = this.blockContextAt(editor, fence, cursor.line);
+    if (
+      blockCtx.inBlockComment ||
+      isInBlockCommentBefore(codeBefore, blockCtx.inBlockComment)
+    ) {
+      return null;
+    }
+
     // Skip label/string areas where word completion is noise.
-    if ((before.match(/"/g) ?? []).length % 2 === 1) return null;
+    if ((codeBefore.match(/"/g) ?? []).length % 2 === 1) return null;
 
     // Typing arrow characters (`->`, `-->`, `<--`, `..>`, `o->`, …) filters
     // the arrow candidates instead of closing the popup.
-    const arrowToken = matchTrailingArrowToken(before);
+    const arrowToken = matchTrailingArrowToken(codeBefore);
     if (arrowToken) {
       return {
         start: { line: cursor.line, ch: cursor.ch - arrowToken.length },
@@ -191,7 +189,18 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       };
     }
 
-    const match = TRIGGER_WORD_RE.exec(before);
+    // Contextual completion (skinparam key/value, theme/include paths,
+    // members, targets after arrows, …) resolved by the shared core.
+    const query = resolveCompletionQuery(codeBefore, blockCtx);
+    if (query) {
+      return {
+        start: { line: cursor.line, ch: cursor.ch - query.prefix.length },
+        end: cursor,
+        query: query.prefix,
+      };
+    }
+
+    const match = TRIGGER_WORD_RE.exec(codeBefore);
     if (!match) return null;
 
     const word = match[1];
@@ -202,102 +211,329 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     };
   }
 
-  private lineBeforeWord(context: EditorSuggestContext): string {
-    const lineText = context.editor.getLine(context.start.line) ?? "";
-    return lineText
-      .slice(0, context.start.ch)
-      .replace(/^(?:[ \t]*>[ \t]?)*/, "");
+  /** Text on the cursor line up to `ch`, with the blockquote prefix removed. */
+  private codeBeforeAt(
+    editor: Editor,
+    fence: FenceLines,
+    line: number,
+    ch: number,
+  ): string {
+    const text = editor.getLine(line) ?? "";
+    const { prefix } = stripQuotePrefix(text, fence.quoteDepth);
+    const end = Math.max(prefix.length, Math.min(ch, text.length));
+    return text.slice(prefix.length, end);
   }
 
-  private blockContextFor(
-    context: EditorSuggestContext,
+  /** Enclosing style / skinparam / block-comment state at the start of `line`. */
+  private blockContextAt(
+    editor: Editor,
+    fence: FenceLines,
+    line: number,
   ): PlantUmlBlockContext {
+    const lines: string[] = [];
+    for (let i = fence.contentStartLine; i < line; i++) {
+      lines.push(stripQuotePrefix(editor.getLine(i) ?? "", fence.quoteDepth).rest);
+    }
+    return getPlantUmlBlockContext(lines, lines.length);
+  }
+
+  /** Completion query for the text before `context.start` (replaces prefix). */
+  private queryAt(context: EditorSuggestContext): CompletionQuery | null {
     const fence = this.findEnclosingFence(
       context.editor,
       context.file,
       context.start.line,
     );
-    if (!fence) {
-      return {
-        inStyleBlock: false,
-        styleBraceDepth: 0,
-        styleSelector: null,
-        skinparamBlock: null,
-      };
-    }
+    if (!fence) return null;
+    const before = this.codeBeforeAt(
+      context.editor,
+      fence,
+      context.start.line,
+      context.start.ch,
+    );
+    const blockCtx = this.blockContextAt(
+      context.editor,
+      fence,
+      context.start.line,
+    );
+    return resolveCompletionQuery(before, blockCtx);
+  }
+
+  /** Symbols of every PlantUML fence in the note plus local `!include` files. */
+  private allSymbols(editor: Editor, file: TFile | null): PlantUmlSymbol[] {
+    const fences = this.getFences(editor, file);
+    if (fences.length === 0) return [];
     const lines: string[] = [];
-    for (let i = fence.contentStartLine; i < context.start.line; i++) {
-      lines.push(
-        stripQuotePrefix(context.editor.getLine(i), fence.quoteDepth).rest,
-      );
+    for (let i = 0; i < editor.lineCount(); i++) {
+      lines.push(editor.getLine(i) ?? "");
     }
-    return getPlantUmlBlockContext(lines, lines.length);
+    const parts: string[] = [];
+    for (const fence of fences) {
+      const code: string[] = [];
+      for (let i = fence.contentStartLine; i <= fence.contentEndLine; i++) {
+        code.push(stripQuotePrefix(lines[i] ?? "", fence.quoteDepth).rest);
+      }
+      parts.push(code.join("\n"));
+    }
+    const combined = parts.join("\n");
+    const sourcePath = file?.path ?? "";
+    const key = `${sourcePath}|${this.plugin.includeCacheVersion}|${combined}`;
+    if (this.symbolCache && this.symbolCache.key === key) {
+      return this.symbolCache.symbols;
+    }
+    const symbols = this.plugin.symbolsForSource(combined, sourcePath);
+    this.symbolCache = { key, symbols };
+    return symbols;
   }
 
-  private categoryFor(context: EditorSuggestContext): SuggestionCategory {
-    const beforeWord = this.lineBeforeWord(context);
-    const blockCtx = this.blockContextFor(context);
-    if (blockCtx.inStyleBlock) {
-      const styleValue = /^\s*([A-Za-z][\w-]*)\s+$/.exec(beforeWord);
-      if (styleValue && styleValuesFor(styleValue[1]).length > 0) {
-        return "styleValue";
-      }
-      return "styleKeyword";
-    }
-    if (/^\s*!theme\s+$/i.test(beforeWord)) return "theme";
-    if (/^\s*!pragma\s+$/i.test(beforeWord)) return "pragma";
-    const pragmaValue = /^\s*!pragma\s+([\w-]+)\s+$/i.exec(beforeWord);
-    if (pragmaValue && pragmaValuesFor(pragmaValue[1]).length > 0) {
-      return "pragmaValue";
-    }
-    if (/^\s*!include(?:_once|_many)?\s+$/i.test(beforeWord)) return "include";
-    if (/^\s*skinparam\s+$/i.test(beforeWord)) return "skinparamKey";
-    if (/^\s*skinparam\s+\w+\s+$/i.test(beforeWord)) return "skinparamValue";
-    if (blockCtx.skinparamBlock !== null) {
-      const blockValue = /^\s*([A-Za-z][\w-]*)\s+$/.exec(beforeWord);
-      if (
-        blockValue &&
-        (isKnownSkinparamKey(blockValue[1]) ||
-          isStyleKeyword(blockValue[1]))
-      ) {
-        return "skinparamBlockValue";
-      }
-      if (/^\s*$/.test(beforeWord)) return "skinparamBlockKey";
-    }
-    return "general";
-  }
-
-  private rank(
-    candidates: PlantUmlSuggestion[],
-    query: string,
+  /** Floating-menu item list → ranked EditorSuggest candidates. */
+  private menuSuggestions(
+    items: FloatingMenuItem[],
+    prefix: string,
   ): PlantUmlSuggestion[] {
-    const lower = query.toLowerCase();
-    return candidates
-      .map((candidate) => ({
-        candidate,
-        score:
-          candidate.label.toLowerCase().startsWith(lower) ||
-          candidate.matchText.startsWith(lower)
-            ? 0
-            : 1,
-      }))
-      .filter(
-        ({ candidate, score }) =>
-          score === 0 || candidate.matchText.includes(lower),
-      )
-      .sort(
-        (a, b) =>
-          a.score - b.score ||
-          a.candidate.priority - b.candidate.priority ||
-          a.candidate.order - b.candidate.order,
-      )
-      .map(({ candidate }) => candidate)
-      .slice(0, this.limit);
+    const candidates: PlantUmlSuggestion[] = items.map((item, index) => ({
+      label: item.label,
+      name: item.name,
+      detail: item.detail,
+      apply: item.label,
+      matchText: `${item.label} ${item.name ?? ""}`.toLowerCase(),
+      priority: 0,
+      order: index,
+    }));
+    return rankCandidates(candidates, prefix, this.limit);
+  }
+
+  /** Value items: enum values are inserted, the color picker opens the picker. */
+  private valueSuggestions(
+    items: FloatingMenuItem[],
+    prefix: string,
+  ): PlantUmlSuggestion[] {
+    const candidates: PlantUmlSuggestion[] = items.map((item, index) => ({
+      label: item.label,
+      name: item.name,
+      detail: item.detail,
+      apply: item.run ? "" : item.label,
+      colorPicker: Boolean(item.run),
+      matchText: item.label.toLowerCase(),
+      priority: 0,
+      order: index,
+    }));
+    return rankCandidates(candidates, prefix, this.limit);
+  }
+
+  private suggestionsForQuery(
+    query: CompletionQuery,
+    typedPrefix: string,
+    context: EditorSuggestContext,
+  ): PlantUmlSuggestion[] {
+    const app = this.plugin.app;
+    const sourcePath = context.file?.path ?? "";
+    switch (query.category) {
+      case "theme":
+        return this.menuSuggestions(themeMenuItems(), typedPrefix);
+      case "themePath": {
+        const items: PlantUmlSuggestion[] = localThemeDirCandidates(
+          vaultFilePaths(app),
+          sourcePath,
+          typedPrefix,
+        )
+          .slice(0, 40)
+          .map((candidate, index) => ({
+            label: candidate.label,
+            detail: t("completion.themeDirDetail"),
+            apply: candidate.label,
+            matchText: candidate.label.toLowerCase(),
+            priority: 0,
+            order: index,
+          }));
+        return items.slice(0, this.limit);
+      }
+      case "include": {
+        const local: PlantUmlSuggestion[] = localIncludeCandidates(
+          vaultFilePaths(app),
+          sourcePath,
+          typedPrefix,
+        )
+          .slice(0, 30)
+          .map((candidate, index) => ({
+            label: candidate.label,
+            name: candidate.path,
+            detail: t("completion.localFileDetail"),
+            apply: candidate.label,
+            matchText: candidate.label.toLowerCase(),
+            priority: 0,
+            order: index,
+          }));
+        const useStdlib = typedPrefix === "" || typedPrefix.startsWith("<");
+        const stdlib = useStdlib
+          ? this.menuSuggestions(stdlibIncludeItems(), typedPrefix)
+          : [];
+        return [...local, ...stdlib].slice(0, this.limit);
+      }
+      case "pragmaName":
+        return this.menuSuggestions(pragmaItems(), typedPrefix);
+      case "pragmaValue":
+        return this.menuSuggestions(
+          pragmaValueItems(query.key ?? ""),
+          typedPrefix,
+        );
+      case "skinparamKey":
+        return this.menuSuggestions(skinparamKeyItems(app), typedPrefix);
+      case "skinparamValue":
+      case "skinparamBlockValue":
+        return this.valueSuggestions(
+          skinparamValueItems(query.key ?? "", app),
+          typedPrefix,
+        );
+      case "styleValue":
+        return this.valueSuggestions(
+          styleValueItems(query.key ?? "", app),
+          typedPrefix,
+        );
+      case "skinparamBlockKey": {
+        const candidates: PlantUmlSuggestion[] = SKINPARAM_BLOCK_KEYS.map(
+          (key, index) => ({
+            label: key,
+            detail: skinparamDetail(key),
+            apply: key,
+            matchText: key.toLowerCase(),
+            priority: 0,
+            order: index,
+          }),
+        );
+        return rankCandidates(candidates, typedPrefix, this.limit);
+      }
+      case "styleBlockOpener":
+        return rankCandidates(
+          [
+            {
+              label: "{",
+              detail: t("completion.styleBlock"),
+              snippet: "{\n${1}\n}",
+              matchText: "{",
+              priority: 0,
+              order: 0,
+            },
+          ],
+          typedPrefix,
+          this.limit,
+        );
+      case "styleKeyword": {
+        const fence = this.findEnclosingFence(
+          context.editor,
+          context.file,
+          context.start.line,
+        );
+        const blockCtx = fence
+          ? this.blockContextAt(context.editor, fence, context.start.line)
+          : {
+              inStyleBlock: false,
+              styleBraceDepth: 0,
+              styleSelector: null,
+              skinparamBlock: null,
+              inBlockComment: false,
+            };
+        const candidates = styleCandidatesFor(blockCtx.styleSelector);
+        const preferProperties = blockCtx.styleSelector !== null;
+        const selectors: PlantUmlSuggestion[] = candidates.selectors.map(
+          (key, index) => ({
+            label: key,
+            detail: styleDetail(key),
+            snippet: styleSelectorSnippet(key),
+            matchText: key.toLowerCase(),
+            priority: preferProperties ? 1 : 0,
+            order: index,
+          }),
+        );
+        const properties: PlantUmlSuggestion[] = candidates.properties.map(
+          (key, index) => ({
+            label: key,
+            detail: styleDetail(key),
+            matchText: key.toLowerCase(),
+            priority: preferProperties ? 0 : 1,
+            order: index,
+          }),
+        );
+        return rankCandidates(
+          [...selectors, ...properties],
+          typedPrefix,
+          this.limit,
+        );
+      }
+      case "member": {
+        const symbols = this.allSymbols(context.editor, context.file);
+        const wanted = (query.container ?? "").toLowerCase();
+        const seen = new Set<string>();
+        const candidates: PlantUmlSuggestion[] = [];
+        symbols.forEach((symbol, index) => {
+          if (symbol.kind !== "member") return;
+          if ((symbol.container ?? "").toLowerCase() !== wanted) return;
+          if (seen.has(symbol.name)) return;
+          seen.add(symbol.name);
+          candidates.push({
+            label: symbol.name,
+            detail: t("completion.symbolDetail", {
+              kind: symbolKindLabel(symbol.kind),
+              line: symbol.line,
+            }),
+            matchText: symbol.name.toLowerCase(),
+            priority: 0,
+            order: index,
+          });
+        });
+        return rankCandidates(candidates, typedPrefix, this.limit);
+      }
+      case "symbolTarget": {
+        const symbols = this.allSymbols(context.editor, context.file);
+        const keywordNames = new Set([...KEYWORDS, ...DIRECTIVES]);
+        const seen = new Set<string>();
+        const seenLabels = new Set<string>();
+        const candidates: PlantUmlSuggestion[] = [];
+        symbols.forEach((symbol, index) => {
+          if (symbol.kind === "member") return;
+          if (seen.has(symbol.name) || keywordNames.has(symbol.name)) return;
+          seen.add(symbol.name);
+          const detail = t("completion.symbolDetail", {
+            kind: symbolKindLabel(symbol.kind),
+            line: symbol.line,
+          });
+          candidates.push({
+            label: symbol.name,
+            name: symbol.label,
+            detail,
+            apply: symbol.name,
+            matchText: `${symbol.name} ${symbol.label ?? ""}`.toLowerCase(),
+            priority: KIND_PRIORITY[symbol.kind] ?? 20,
+            order: index,
+          });
+          const display = (symbol.label ?? "").trim();
+          if (
+            display &&
+            display !== symbol.name &&
+            !keywordNames.has(display) &&
+            !seen.has(display) &&
+            !seenLabels.has(display)
+          ) {
+            seenLabels.add(display);
+            candidates.push({
+              label: display,
+              name: symbol.name,
+              detail,
+              apply: symbol.name,
+              matchText: `${display} ${symbol.name}`.toLowerCase(),
+              priority: KIND_PRIORITY[symbol.kind] ?? 20,
+              order: index,
+            });
+          }
+        });
+        return rankCandidates(candidates, typedPrefix, this.limit);
+      }
+      default:
+        return [];
+    }
   }
 
   override getSuggestions(context: EditorSuggestContext): PlantUmlSuggestion[] {
-    const category = this.categoryFor(context);
-
     if (/^=+$/.test(context.query)) {
       const kind = this.getFenceKind(
         context.editor,
@@ -320,8 +556,8 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     }
 
     if (isArrowQuery(context.query)) {
-      return this.rank(
-        ARROWS.map((arrow, index) => ({
+      return rankCandidates(
+        ARROWS.map((arrow, index): PlantUmlSuggestion => ({
           label: arrow,
           detail: arrowDetail(arrow),
           matchText: arrow,
@@ -329,160 +565,35 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
           order: index,
         })),
         context.query,
+        this.limit,
       );
     }
 
-    if (category === "theme") {
-      return findThemes(context.query).map((theme, index) => ({
-        label: theme.name,
-        name: theme.displayName,
-        detail: t("completion.themeDetail"),
-        matchText: `${theme.name} ${theme.displayName}`.toLowerCase(),
-        priority: 0,
-        order: index,
-      }));
-    }
-
-    if (category === "pragma") {
-      return this.rank(
-        PRAGMA_VALUES.map((item, index) => ({
-          label: item.value,
-          name: pragmaDetail(item.value),
-          detail: t("completion.pragmaValue"),
-          matchText: item.value.toLowerCase(),
-          priority: 0,
-          order: index,
-        })),
+    // Contextual categories share text resolution with the `.puml` source.
+    const baseQuery = this.queryAt(context);
+    if (baseQuery) {
+      const results = this.suggestionsForQuery(
+        baseQuery,
         context.query,
+        context,
       );
+      if (results.length > 0 || baseQuery.category !== "member") {
+        return results;
+      }
+      // Member position without known members falls back to general completion.
     }
 
-    if (category === "pragmaValue") {
-      const beforeWord = this.lineBeforeWord(context);
-      const nameMatch = /^\s*!pragma\s+([\w-]+)\s+$/i.exec(beforeWord);
-      const values = nameMatch ? pragmaValuesFor(nameMatch[1]) : [];
-      return this.rank(
-        values.map((value, index) => ({
-          label: value,
-          detail: t("completion.pragmaValue"),
-          matchText: value.toLowerCase(),
-          priority: 0,
-          order: index,
-        })),
-        context.query,
-      );
-    }
-
-    if (category === "include") {
-      const zh = getLocale() === "zh-cn";
-      return this.rank(
-        STDLIB_INCLUDES.map((item, index) => {
-          const supported = isSupportedStdlib(stdlibTargetLib(item.path));
-          return {
-            label: item.path,
-            name: zh ? item.zh : item.en,
-            detail: supported
-              ? t("completion.includeC4")
-              : t("completion.includeStdlib"),
-            matchText: item.path.toLowerCase(),
-            priority: supported ? 0 : 5,
-            order: index,
-          };
-        }),
-        context.query,
-      );
-    }
-
-    if (category === "skinparamKey") {
-      return this.rank(
-        SKINPARAM_KEYS.map((key, index) => ({
-          label: key,
-          detail: skinparamDetail(key),
-          matchText: key.toLowerCase(),
-          priority: 0,
-          order: index,
-        })),
-        context.query,
-      );
-    }
-
-    if (category === "skinparamValue" || category === "skinparamBlockValue") {
-      const beforeWord = this.lineBeforeWord(context);
-      const keyMatch = (
-        category === "skinparamBlockValue"
-          ? /^\s*([A-Za-z][\w-]*)\s+$/
-          : /^\s*skinparam\s+(\w+)\s+$/i
-      ).exec(beforeWord);
-      const key = keyMatch?.[1] ?? "";
-      const values = skinparamValuesFor(key);
-      return this.rank(
-        values.map((value, index) => ({
-          label: value,
-          detail: t("completion.skinparamValue"),
-          matchText: value.toLowerCase(),
-          priority: 0,
-          order: index,
-        })),
-        context.query,
-      );
-    }
-
-    if (category === "skinparamBlockKey") {
-      return this.rank(
-        SKINPARAM_BLOCK_KEYS.map((key, index) => ({
-          label: key,
-          detail: skinparamDetail(key),
-          matchText: key.toLowerCase(),
-          priority: 0,
-          order: index,
-        })),
-        context.query,
-      );
-    }
-
-    if (category === "styleValue") {
-      const beforeWord = this.lineBeforeWord(context);
-      const keyMatch = /^\s*([A-Za-z][\w-]*)\s+$/.exec(beforeWord);
-      const values = keyMatch ? styleValuesFor(keyMatch[1]) : [];
-      return this.rank(
-        values.map((value, index) => ({
-          label: value,
-          detail: t("completion.skinparamValue"),
-          matchText: value.toLowerCase(),
-          priority: 0,
-          order: index,
-        })),
-        context.query,
-      );
-    }
-
-    if (category === "styleKeyword") {
-      const blockCtx = this.blockContextFor(context);
-      const candidates = styleCandidatesFor(blockCtx.styleSelector);
-      const preferProperties = blockCtx.styleSelector !== null;
-      const selectors: PlantUmlSuggestion[] = candidates.selectors.map(
-        (key, index) => ({
-          label: key,
-          detail: styleDetail(key),
-          snippet: styleSelectorSnippet(key),
-          matchText: key.toLowerCase(),
-          priority: preferProperties ? 1 : 0,
-          order: index,
-        }),
-      );
-      const properties: PlantUmlSuggestion[] = candidates.properties.map(
-        (key, index) => ({
-          label: key,
-          detail: styleDetail(key),
-          matchText: key.toLowerCase(),
-          priority: preferProperties ? 0 : 1,
-          order: index,
-        }),
-      );
-      return this.rank([...selectors, ...properties], context.query);
-    }
-
-    const before = this.lineBeforeWord(context);
+    const lineText = context.editor.getLine(context.start.line) ?? "";
+    const fence = this.findEnclosingFence(
+      context.editor,
+      context.file,
+      context.start.line,
+    );
+    const quotePrefixLength = fence
+      ? stripQuotePrefix(lineText, fence.quoteDepth).prefix.length
+      : 0;
+    const before = lineText
+      .slice(quotePrefixLength, Math.max(quotePrefixLength, context.start.ch));
     const atLineStart = before.trim() === "";
 
     const candidates: PlantUmlSuggestion[] = [];
@@ -505,7 +616,7 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     const fenceCode =
       this.getFenceCode(context.editor, context.file, context.start.line) ?? "";
     const kind = classifyPlantUml(fenceCode);
-    const symbols = fenceCode ? extractSymbols(fenceCode) : [];
+    const symbols = fenceCode ? this.allSymbols(context.editor, context.file) : [];
     const keywordNames = new Set([...KEYWORDS, ...DIRECTIVES]);
     const seen = new Set<string>();
 
@@ -520,10 +631,31 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
           kind: symbolKindLabel(symbol.kind),
           line: symbol.line,
         }),
-        matchText: symbol.name.toLowerCase(),
+        matchText: `${symbol.name} ${symbol.label ?? ""}`.toLowerCase(),
         priority: KIND_PRIORITY[symbol.kind] ?? 20,
         order: index,
       });
+      const display = (symbol.label ?? "").trim();
+      if (
+        display &&
+        display !== symbol.name &&
+        !keywordNames.has(display) &&
+        !seen.has(display)
+      ) {
+        seen.add(display);
+        candidates.push({
+          label: display,
+          name: symbol.name,
+          detail: t("completion.symbolDetail", {
+            kind: symbolKindLabel(symbol.kind),
+            line: symbol.line,
+          }),
+          apply: symbol.name,
+          matchText: `${display} ${symbol.name}`.toLowerCase(),
+          priority: KIND_PRIORITY[symbol.kind] ?? 20,
+          order: index,
+        });
+      }
     });
 
     if (context.query.startsWith("!")) {
@@ -550,7 +682,7 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       });
     }
 
-    return this.rank(candidates, context.query);
+    return rankCandidates(candidates, context.query, this.limit);
   }
 
   override renderSuggestion(value: PlantUmlSuggestion, el: HTMLElement): void {
@@ -572,13 +704,118 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     const context = this.context;
     if (!context) return;
 
-    const category = this.categoryFor(context);
+    const query = this.queryAt(context);
+    const category = query?.category ?? "general";
+    const view = getLastFocusedView();
+
+    // `<style>` selector + `{`: insert an indented block and put the caret on
+    // its inner line, matching the `.puml` popup's brace insertion.
+    if (query !== null && category === "styleBlockOpener") {
+      const lineText = context.editor.getLine(context.start.line) ?? "";
+      const fence = this.findEnclosingFence(
+        context.editor,
+        context.file,
+        context.start.line,
+      );
+      const quotePrefix = fence
+        ? stripQuotePrefix(lineText, fence.quoteDepth).prefix
+        : "";
+      const baseIndent = /^[ \t]*/.exec(lineText.slice(quotePrefix.length))?.[0] ?? "";
+      const innerIndent = `${baseIndent}  `;
+      const insert = `{\n${quotePrefix}${innerIndent}\n${quotePrefix}${baseIndent}}`;
+      context.editor.replaceRange(insert, context.start, context.end);
+      const caret = {
+        line: context.start.line + 1,
+        ch: quotePrefix.length + innerIndent.length,
+      };
+      context.editor.setSelection(caret, caret);
+      return;
+    }
+
+    // Contextual candidates replace exactly the typed prefix.
     if (
-      category !== "general" &&
+      query !== null &&
       category !== "styleKeyword" &&
-      category !== "pragma"
+      category !== "pragmaName"
     ) {
-      context.editor.replaceRange(value.label, context.start, context.end);
+      const text = value.apply ?? value.label;
+      context.editor.replaceRange(text, context.start, context.end);
+
+      if (value.colorPicker) {
+        if (!view) return;
+        const docLine = view.state.doc.line(
+          Math.min(context.start.line + 1, view.state.doc.lines),
+        );
+        openColorMenu({
+          app: this.plugin.app,
+          view,
+          pos: docLine.from + context.start.ch,
+          showManualHash: false,
+        });
+        // Opening the swatch menu does not edit the document, so the suggest
+        // popover would otherwise stay open behind it after picking a color.
+        this.close();
+        return;
+      }
+
+      // Selecting a skinparam key chains into its value candidates (enum
+      // values or the color picker), mirroring the `.puml` popup behavior.
+      if (category === "skinparamKey" || category === "skinparamBlockKey") {
+        const caret = {
+          line: context.start.line,
+          ch: context.start.ch + text.length,
+        };
+        context.editor.setSelection(caret, caret);
+        context.editor.replaceRange(" ", caret, caret);
+        const after = { line: caret.line, ch: caret.ch + 1 };
+        context.editor.setSelection(after, after);
+        if (view) {
+          const items = skinparamValueItems(text, this.plugin.app);
+          if (items.length > 0) {
+            const docLine = view.state.doc.line(
+              Math.min(after.line + 1, view.state.doc.lines),
+            );
+            const pos = docLine.from + after.ch;
+            if (
+              items.length === 1 &&
+              items[0].run &&
+              items[0].insert === ""
+            ) {
+              items[0].run(view, pos);
+            } else {
+              openFloatingMenu(view, pos, items, {
+                tabApplies: true,
+                filterable: true,
+              });
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    // Keyword placeholder chaining (`!pragma <name> ` → value menu).
+    if (query !== null && category === "pragmaName") {
+      const insertText = `${value.apply ?? value.label} `;
+      context.editor.replaceRange(insertText, context.start, context.end);
+      const caret = {
+        line: context.start.line,
+        ch: context.start.ch + insertText.length,
+      };
+      context.editor.setSelection(caret, caret);
+      if (view) {
+        const docLine = view.state.doc.line(
+          Math.min(caret.line + 1, view.state.doc.lines),
+        );
+        const pos = docLine.from + caret.ch;
+        const items = pragmaValueItems(value.apply ?? value.label);
+        if (items.length > 0) {
+          openFloatingMenu(view, pos, items, {
+            tabApplies: true,
+            filterable: true,
+          });
+        }
+      }
       return;
     }
 
@@ -602,7 +839,6 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       }
     }
 
-    const view = getLastFocusedView();
     const caretAfter = (text: string) => {
       context.editor.replaceRange(text, context.start, context.end);
       const caret = {
@@ -619,19 +855,6 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
 
     // Word-chained keyword flows (the Markdown side drives them through the
     // editor API + the plugin's floating menus).
-    if (category === "pragma") {
-      const pos = caretAfter(`${value.label} `);
-      if (pos !== null) {
-        const items = pragmaValueItems(value.label);
-        if (items.length > 0) {
-          openFloatingMenu(view!, pos, items, {
-            tabApplies: true,
-            filterable: true,
-          });
-        }
-      }
-      return;
-    }
     if (category === "styleKeyword") {
       if (value.snippet) {
         const lineText = context.editor.getLine(context.start.line) ?? "";
@@ -687,6 +910,7 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       }
       return;
     }
+
     if (value.label === "note") {
       const pos = caretAfter("note ");
       if (pos !== null) {
