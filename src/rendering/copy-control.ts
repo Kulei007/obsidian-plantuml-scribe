@@ -23,7 +23,6 @@ export interface CopyControlHandle {
   destroy(): void;
 }
 
-const SVG_NS = "http://www.w3.org/2000/svg";
 const FORMATS: readonly CopyFormat[] = ["png", "svg"];
 const ICON_PATHS = {
   copy: [
@@ -40,22 +39,22 @@ function appendIcon(
   paths: readonly string[],
   size: number,
 ): void {
-  const svg = parent.ownerDocument.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
+  const svg = parent.createSvg("svg", {
+    attr: {
+      viewBox: "0 0 24 24",
+      width: String(size),
+      height: String(size),
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    },
+  });
   for (const d of paths) {
-    const path = parent.ownerDocument.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", d);
-    svg.appendChild(path);
+    svg.createSvg("path", { attr: { d } });
   }
-  parent.appendChild(svg);
 }
 
 function formatName(format: CopyFormat): string {
@@ -82,74 +81,71 @@ export function createCopyControl(
   const variant = options.variant ?? "preview";
   const preserveTriggerFocus = options.preserveTriggerFocus === true;
 
-  const root = doc.createElement("div");
-  root.className = "ps-copy-control";
+  const root = options.parent.createDiv({ cls: "ps-copy-control" });
   if (variant === "fullscreen") root.classList.add("is-fullscreen");
   root.dataset.state = "idle";
   root.setAttribute("role", "group");
   root.setAttribute("aria-label", t("copy.button"));
 
-  const mainBtn = doc.createElement("button");
-  mainBtn.type = "button";
-  mainBtn.className = "ps-copy-main";
-  const iconEl = doc.createElement("span");
-  iconEl.className = "ps-copy-icon";
-  iconEl.setAttribute("aria-hidden", "true");
-  mainBtn.appendChild(iconEl);
+  const mainBtn = root.createEl("button", {
+    cls: "ps-copy-main",
+    attr: { type: "button" },
+  });
+  const iconEl = mainBtn.createSpan({
+    cls: "ps-copy-icon",
+    attr: { "aria-hidden": "true" },
+  });
 
-  const toggleBtn = doc.createElement("button");
-  toggleBtn.type = "button";
-  toggleBtn.className = "ps-copy-toggle";
-  toggleBtn.setAttribute("aria-label", t("copy.menuLabel"));
-  toggleBtn.setAttribute("title", t("copy.menuLabel"));
-  toggleBtn.setAttribute("aria-haspopup", "menu");
-  toggleBtn.setAttribute("aria-expanded", "false");
+  const toggleBtn = root.createEl("button", {
+    cls: "ps-copy-toggle",
+    title: t("copy.menuLabel"),
+    attr: {
+      type: "button",
+      "aria-label": t("copy.menuLabel"),
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+    },
+  });
   appendIcon(toggleBtn, ICON_PATHS.chevron, 12);
 
-  root.append(mainBtn, toggleBtn);
-  options.parent.appendChild(root);
-
-  const menu = doc.createElement("div");
-  menu.className = "ps-copy-menu";
+  const menu = doc.body.createDiv({
+    cls: "ps-copy-menu",
+    attr: { role: "menu", "aria-label": t("copy.menuTitle") },
+  });
   menu.hidden = true;
-  menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", t("copy.menuTitle"));
   const menuId = `ps-copy-menu-${Math.random().toString(36).slice(2, 9)}`;
   menu.id = menuId;
   toggleBtn.setAttribute("aria-controls", menuId);
 
-  const menuTitle = doc.createElement("div");
-  menuTitle.className = "ps-copy-menu-title";
-  menuTitle.textContent = t("copy.menuTitle");
-  menu.appendChild(menuTitle);
+  menu.createDiv({
+    cls: "ps-copy-menu-title",
+    text: t("copy.menuTitle"),
+  });
 
   const items = FORMATS.map((format) => {
-    const item = doc.createElement("button");
-    item.type = "button";
-    item.className = "ps-copy-item";
+    const item = menu.createEl("button", {
+      cls: "ps-copy-item",
+      attr: { type: "button", role: "menuitemradio", "aria-checked": "false" },
+    });
     item.dataset.format = format;
     item.id = `${menuId}-${format}`;
-    item.setAttribute("role", "menuitemradio");
-    item.setAttribute("aria-checked", "false");
     item.tabIndex = -1;
-    const text = doc.createElement("span");
-    text.className = "ps-copy-item-text";
-    const title = doc.createElement("span");
-    title.className = "ps-copy-item-title";
-    title.textContent = formatName(format);
-    const desc = doc.createElement("span");
-    desc.className = "ps-copy-item-desc";
-    desc.textContent = formatDescription(format);
-    text.append(title, desc);
-    const check = doc.createElement("span");
-    check.className = "ps-copy-item-check";
-    check.setAttribute("aria-hidden", "true");
+    const text = item.createSpan({ cls: "ps-copy-item-text" });
+    text.createSpan({
+      cls: "ps-copy-item-title",
+      text: formatName(format),
+    });
+    text.createSpan({
+      cls: "ps-copy-item-desc",
+      text: formatDescription(format),
+    });
+    const check = item.createSpan({
+      cls: "ps-copy-item-check",
+      attr: { "aria-hidden": "true" },
+    });
     appendIcon(check, ICON_PATHS.check, 14);
-    item.append(text, check);
-    menu.appendChild(item);
     return item;
   });
-  doc.body.appendChild(menu);
 
   let menuOpen = false;
   let activeIndex = 0;
