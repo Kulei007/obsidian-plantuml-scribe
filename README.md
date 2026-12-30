@@ -208,6 +208,9 @@ the takeover setting.
   to GitHub.
 - The plugin's own updates remain managed by Obsidian or BRAT. This feature
   only displays release notes.
+- The copy-diagram feature writes the diagram (PNG or SVG) to the system
+  clipboard only when the user clicks copy or selects a format. It does not
+  read or upload other clipboard contents.
 
 ## Development
 
