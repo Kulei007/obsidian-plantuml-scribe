@@ -278,7 +278,7 @@ function reopenFilteredMenu(view: EditorView): void {
 
   const typed = state.doc.sliceString(anchor, pos);
   if (!isValidFilterPrefix(typed)) {
-    filterSession = null;
+    closeFloatingMenu();
     return;
   }
   const lower = typed.toLowerCase();
@@ -286,7 +286,13 @@ function reopenFilteredMenu(view: EditorView): void {
     typed === ""
       ? session.items
       : session.items.filter((item) => matchesTypedPrefix(item, lower));
-  if (items.length === 0) return;
+  // No candidate left: drop the session as well. Keeping a stale filter
+  // session would keep both the floating menu and `isFilterSessionActive()`
+  // alive and silently suppress every later completion popup.
+  if (items.length === 0) {
+    closeFloatingMenu();
+    return;
+  }
 
   openFloatingMenu(view, pos, items, {
     tabApplies: session.tabApplies,

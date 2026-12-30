@@ -27,6 +27,7 @@ export function createCodeCompletionKeys(
   inPlantUml: (view: EditorView, pos: number) => boolean,
   scopedToFence: boolean,
   getSourcePath?: () => string,
+  getCustomStyleClasses?: (code: string, sourcePath: string) => string[],
 ): Extension {
   // Popup opened by a completion trigger key (Tab / Enter / Space / `:`):
   // Tab only asks for candidates; a following Tab must not silently accept
@@ -102,6 +103,7 @@ export function createCodeCompletionKeys(
       pos,
       app,
       sourcePath,
+      getCustomStyleClasses,
     );
     if (items.length > 0) {
       // A single action-only candidate (e.g. the color picker) runs directly.

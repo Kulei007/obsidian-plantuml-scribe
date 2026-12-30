@@ -1,4 +1,8 @@
 import { themeExists } from "./plantuml-themes";
+import {
+  customStyleClassSet,
+  findUnsupportedCustomStyleTag,
+} from "./style-tags";
 
 export type StaticIssueKind =
   | "start-missing-end"
@@ -9,7 +13,8 @@ export type StaticIssueKind =
   | "unknown-theme"
   | "theme-source-info"
   | "include-missing"
-  | "stdlib-disabled";
+  | "stdlib-disabled"
+  | "style-tag-unsupported";
 
 export interface StaticIssue {
   /** 0-based line index within the checked text. */
@@ -17,6 +22,10 @@ export interface StaticIssue {
   severity: "warning" | "info";
   kind: StaticIssueKind;
   detail?: string;
+  /** Custom style tag name for `style-tag-unsupported`. */
+  tag?: string;
+  /** Element keyword for `style-tag-unsupported`. */
+  element?: string;
 }
 
 export interface StaticCheckOptions {
@@ -41,6 +50,7 @@ export function checkPlantUmlMarkup(
   options: StaticCheckOptions,
 ): StaticIssue[] {
   const issues: StaticIssue[] = [];
+  const customClasses = customStyleClassSet(lines.join("\n"));
   let startLine: number | null = null;
   let startTag = "";
   let hasContent = false;
@@ -141,6 +151,18 @@ export function checkPlantUmlMarkup(
         }
       }
       return;
+    }
+
+    const tagIssue = findUnsupportedCustomStyleTag(line, customClasses);
+    if (tagIssue) {
+      issues.push({
+        line: index,
+        severity: "warning",
+        kind: "style-tag-unsupported",
+        detail: tagIssue.tag,
+        tag: tagIssue.tag,
+        element: tagIssue.element,
+      });
     }
 
     hasContent = true;

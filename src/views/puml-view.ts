@@ -333,6 +333,8 @@ export class PumlView extends TextFileView {
                 () => this.getSymbols(),
                 this.plugin.app,
                 () => this.file?.path ?? "",
+                (code, path) =>
+                  this.plugin.customStyleClassesForSource(code, path),
               ),
             ],
             icons: false,

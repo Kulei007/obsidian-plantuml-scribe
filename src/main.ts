@@ -28,7 +28,10 @@ import { mdColorSwatches } from "./editor/color-swatches";
 import { createCodeCompletionKeys } from "./editor/completion-keys";
 import { floatingMenuTypingFilter } from "./editor/floating-menu";
 import { snippetViewTracker } from "./editor/snippets";
-import { extractSymbolsWithIncludes } from "./editor/include-symbols";
+import {
+  extractCustomStyleClassesWithIncludes,
+  extractSymbolsWithIncludes,
+} from "./editor/include-symbols";
 import type { PlantUmlSymbol } from "./analysis/symbols";
 import {
   canonicalQuotePrefix,
@@ -187,6 +190,8 @@ export default class PlantUmlScribePlugin extends Plugin {
         this.app,
         (view, pos) => isInPlantUmlContent(view.state, pos),
         true,
+        undefined,
+        (code, path) => this.customStyleClassesForSource(code, path),
       ),
     );
     this.registerEditorExtension(snippetViewTracker());
@@ -640,6 +645,23 @@ export default class PlantUmlScribePlugin extends Plugin {
       const text = this.getIncludeTextCached(resolved);
       return text === null ? null : { path: resolved, text };
     });
+  }
+
+  /**
+   * Custom style classes (`.aaa`) defined in `code` or in any locally
+   * included file, for style-class and stereotype-tag completion.
+   */
+  customStyleClassesForSource(code: string, sourcePath: string): string[] {
+    return extractCustomStyleClassesWithIncludes(
+      code,
+      sourcePath,
+      (target, from) => {
+        const resolved = this.resolveIncludeVaultPath(target, from, sourcePath);
+        if (!resolved) return null;
+        const text = this.getIncludeTextCached(resolved);
+        return text === null ? null : { path: resolved, text };
+      },
+    );
   }
 
   /** Installs the engine's local-file loader hook for vault `!include`. */

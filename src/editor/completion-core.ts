@@ -21,8 +21,12 @@ export type CompletionCategory =
   | "pragmaName"
   | "pragmaValue"
   | "styleBlockOpener"
+  | "styleClass"
   | "styleKeyword"
   | "styleValue"
+  | "stereotypeTag"
+  | "hideTarget"
+  | "hideTail"
   | "skinparamKey"
   | "skinparamValue"
   | "skinparamBlockKey"
@@ -44,6 +48,26 @@ export interface CompletionQuery {
   /** Value context expects a color (color picker candidate). */
   color?: boolean;
 }
+
+/** First-argument targets for `hide` / `show` visibility commands. */
+export const HIDE_TARGETS = [
+  "stereotype",
+  "members",
+  "fields",
+  "methods",
+  "circle",
+  "@unlinked",
+  "footbox",
+  "empty members",
+  "empty fields",
+  "empty methods",
+  "empty description",
+];
+
+/** Second-argument options after `hide <<tag>> ` / `show <<tag>> `. */
+export const HIDE_TAG_TAILS = ["stereotype", "circle", "members", "fields", "methods"];
+
+const STEREOTYPE_TAIL_RE = /<<\s*(?:[\p{L}_][\p{L}\p{N}_-]*)?$/u;
 
 const ARROW_TOKENS = [
   "-->>",
@@ -113,6 +137,11 @@ export function resolveCompletionQuery(
   blockCtx: PlantUmlBlockContext,
 ): CompletionQuery | null {
   if (blockCtx.inStyleBlock) {
+    // Custom style class selector reference, e.g. `.warn` inside `note { … }`.
+    const styleClass = /^\s*(\.[\p{L}\p{N}_-]*)$/u.exec(before);
+    if (styleClass) {
+      return { category: "styleClass", prefix: styleClass[1] };
+    }
     const withValue = /^\s*([A-Za-z_][\w-]*)\s+([\w-]*)$/.exec(before);
     if (withValue) {
       const key = withValue[1];
@@ -160,6 +189,17 @@ export function resolveCompletionQuery(
 
   let match: RegExpExecArray | null;
 
+  // `hide` / `show` visibility command arguments and `hide <<tag>> ` tails.
+  if ((match = /^\s*(?:hide|show)\s+(<<\s*(?:[\p{L}_][\p{L}\p{N}_-]*)?)$/u.exec(before)) !== null) {
+    return { category: "stereotypeTag", prefix: match[1] };
+  }
+  if ((match = /^\s*(?:hide|show)\s+<<[^<>]+>>\s+([\p{L}@\w-]*)$/u.exec(before)) !== null) {
+    return { category: "hideTail", prefix: match[1] };
+  }
+  if ((match = /^\s*(?:hide|show)\s+([\p{L}@]?[\p{L}\p{N}@ _-]*)$/u.exec(before)) !== null) {
+    return { category: "hideTarget", prefix: match[1] };
+  }
+
   // `!theme <name> from <dir>` — local theme directory completion.
   if ((match = /^\s*!theme\s+\S+\s+from\s+(\S*)$/.exec(before)) !== null) {
     return { category: "themePath", prefix: match[1] };
@@ -193,6 +233,12 @@ export function resolveCompletionQuery(
   }
   if ((match = /^\s*skinparam\s+([\w-]*)$/.exec(before)) !== null) {
     return { category: "skinparamKey", prefix: match[1] };
+  }
+
+  // A custom style tag being typed on drawing code: `note "Hi" as N <<war`.
+  // The prefix keeps the leading `<<` so adapters replace it entirely.
+  if ((match = STEREOTYPE_TAIL_RE.exec(before)) !== null) {
+    return { category: "stereotypeTag", prefix: match[0] };
   }
 
   if ((match = MEMBER_RE.exec(before)) !== null) {

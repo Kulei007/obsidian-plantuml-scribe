@@ -71,11 +71,14 @@ import {
 } from "./snippets";
 import { openColorMenu } from "./color-menu";
 import {
+  HIDE_TAG_TAILS,
+  HIDE_TARGETS,
   localIncludeCandidates,
   localThemeDirCandidates,
   resolveCompletionQuery,
   type CompletionQuery,
 } from "./completion-core";
+import { extractCustomStyleClasses } from "../analysis/style-tags";
 
 const KIND_TO_COMPLETION: Record<SymbolKind, string> = {
   participant: "variable",
@@ -292,6 +295,62 @@ function styleBlockOpenerItems(app?: App): FloatingMenuItem[] {
       run: (view, pos) => insertStyleBlock(view, pos, "", app),
     },
   ];
+}
+
+/** Custom style classes (`.aaa`) defined in the document's `<style>` blocks. */
+function customStyleClassItems(
+  customClasses: string[],
+  app?: App,
+): FloatingMenuItem[] {
+  return customClasses.map((name) => ({
+    label: `.${name}`,
+    insert: `.${name}`,
+    detail: t("completion.styleClassDetail"),
+    run: (view, pos) => insertStyleBlock(view, pos, `.${name}`, app),
+  }));
+}
+
+/** Name typed after `.` when creating a style class not defined yet. */
+function newStyleClassName(prefix: string): string | null {
+  const match = /^\.([\p{L}\p{N}_-]+)$/u.exec(prefix);
+  return match ? match[1] : null;
+}
+
+function newStyleClassItem(
+  name: string,
+  app?: App,
+): FloatingMenuItem {
+  return {
+    label: `.${name}`,
+    insert: `.${name}`,
+    detail: t("completion.styleClassNew"),
+    run: (view, pos) => insertStyleBlock(view, pos, `.${name}`, app),
+  };
+}
+
+/** `<<aaa>>` stereotype candidates for the custom style classes. */
+function stereotypeTagItems(customClasses: string[]): FloatingMenuItem[] {
+  return customClasses.map((name) => ({
+    label: `<<${name}>>`,
+    insert: `<<${name}>>`,
+    detail: t("completion.stereotypeTag"),
+  }));
+}
+
+function hideTargetItems(): FloatingMenuItem[] {
+  return HIDE_TARGETS.map((target) => ({
+    label: target,
+    insert: target,
+    detail: t("completion.hideTarget"),
+  }));
+}
+
+function hideTailItems(): FloatingMenuItem[] {
+  return HIDE_TAG_TAILS.map((tail) => ({
+    label: tail,
+    insert: tail,
+    detail: t("completion.hideTail"),
+  }));
 }
 
 export function skinparamKeyItems(app?: App): FloatingMenuItem[] {
@@ -602,12 +661,34 @@ function fenceSymbols(doc: Text): PlantUmlSymbol[] {
   return symbols;
 }
 
+/** Code of every PlantUML fence in the Markdown document. */
+function documentFenceCode(doc: Text): string {
+  const parts: string[] = [];
+  for (const fence of getCachedPumlFences(doc)) {
+    parts.push(fenceCodeLines(doc, fence).join("\n"));
+  }
+  return parts.join("\n");
+}
+
+/** Custom style classes from every PlantUML fence in the Markdown document. */
+function documentCustomStyleClasses(
+  doc: Text,
+  sourcePath = "",
+  getCustomStyleClasses?: (code: string, sourcePath: string) => string[],
+): string[] {
+  const code = documentFenceCode(doc);
+  return getCustomStyleClasses
+    ? getCustomStyleClasses(code, sourcePath)
+    : extractCustomStyleClasses(code);
+}
+
 function floatingQueryItems(
   query: CompletionQuery,
   blockCtx: PlantUmlBlockContext,
   symbols: PlantUmlSymbol[],
   app?: App,
   sourcePath = "",
+  customClasses: string[] = [],
 ): FloatingMenuItem[] {
   const typed = query.prefix;
   switch (query.category) {
@@ -637,6 +718,32 @@ function floatingQueryItems(
       return filterFloatingItems(skinparamValueItems(query.key ?? "", app), typed);
     case "styleBlockOpener":
       return styleBlockOpenerItems(app);
+    case "styleClass":
+      {
+        const items = filterFloatingItems(
+          customStyleClassItems(customClasses, app),
+          typed,
+        );
+        const typedName = newStyleClassName(typed);
+        if (
+          typedName !== null &&
+          !customClasses.some(
+            (name) => name.toLowerCase() === typedName.toLowerCase(),
+          )
+        ) {
+          items.push(newStyleClassItem(typedName, app));
+        }
+        return items;
+      }
+    case "stereotypeTag":
+      return filterFloatingItems(stereotypeTagItems(customClasses), typed);
+    case "hideTarget":
+      if (typed.trim().startsWith("<<")) {
+        return filterFloatingItems(stereotypeTagItems(customClasses), typed);
+      }
+      return filterFloatingItems(hideTargetItems(), typed);
+    case "hideTail":
+      return filterFloatingItems(hideTailItems(), typed);
     case "styleValue":
       return filterFloatingItems(styleValueItems(query.key ?? "", app), typed);
     case "styleKeyword":
@@ -676,6 +783,7 @@ export function getFloatingCompletion(
   pos: number,
   app?: App,
   sourcePath = "",
+  getCustomStyleClasses?: (code: string, sourcePath: string) => string[],
 ): FloatingCompletionResult {
   const doc = view.state.doc;
   const fence = getCachedPumlFences(doc).find(
@@ -711,7 +819,14 @@ export function getFloatingCompletion(
 
   const symbols = fenceSymbols(doc);
   if (query) {
-    const items = floatingQueryItems(query, blockCtx, symbols, app, sourcePath);
+    const items = floatingQueryItems(
+      query,
+      blockCtx,
+      symbols,
+      app,
+      sourcePath,
+      documentCustomStyleClasses(doc, sourcePath, getCustomStyleClasses),
+    );
     if (items.length > 0) {
       return { items, replaceBefore: query.prefix.length };
     }
@@ -766,8 +881,10 @@ export function floatingCodeItems(
   pos: number,
   app?: App,
   sourcePath = "",
+  getCustomStyleClasses?: (code: string, sourcePath: string) => string[],
 ): FloatingMenuItem[] {
-  return getFloatingCompletion(view, pos, app, sourcePath).items;
+  return getFloatingCompletion(view, pos, app, sourcePath, getCustomStyleClasses)
+    .items;
 }
 
 function specialCompletionOption(
@@ -1034,6 +1151,77 @@ function styleBlockOpenerCompletion(): Completion {
   };
 }
 
+function customStyleClassCompletion(name: string): Completion {
+  const key = `.${name}`;
+  return {
+    label: key,
+    type: "property",
+    detail: t("completion.styleClassDetail"),
+    apply: (view, _completion, from, to) => {
+      const line = view.state.doc.lineAt(from);
+      const baseIndent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
+      const innerIndent = `${baseIndent}  `;
+      const head = `${key} {`;
+      const insert = `${head}\n${innerIndent}\n${baseIndent}}`;
+      const cursor = from + head.length + 1 + innerIndent.length;
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: cursor },
+        scrollIntoView: true,
+      });
+      view.focus();
+      reopenCompletion(view);
+    },
+  };
+}
+
+/** `<<aaa>>` tags for custom style classes defined in `<style>` blocks. */
+function stereotypeTagCompletions(
+  customClasses: string[],
+  typed: string,
+): Completion[] {
+  const needle = typed.replace(/^<+/, "").trim().toLowerCase();
+  const starts: string[] = [];
+  const contains: string[] = [];
+  for (const name of customClasses) {
+    const lower = name.toLowerCase();
+    if (!needle || lower.startsWith(needle)) starts.push(name);
+    else if (lower.includes(needle)) contains.push(name);
+  }
+  return [...starts, ...contains].map((name) => ({
+    label: `<<${name}>>`,
+    type: "constant",
+    detail: t("completion.stereotypeTag"),
+    apply: `<<${name}>>`,
+  }));
+}
+
+function hideTargetCompletions(prefix: string): Completion[] {
+  const lower = prefix.toLowerCase();
+  const trimmed = lower.trim();
+  return HIDE_TARGETS.filter((target) => {
+    const candidate = target.toLowerCase();
+    return candidate.startsWith(lower) && candidate !== trimmed;
+  }).map((target) => ({
+    label: target,
+    type: "keyword",
+    detail: t("completion.hideTarget"),
+  }));
+}
+
+function hideTailCompletions(prefix: string): Completion[] {
+  const lower = prefix.toLowerCase();
+  const trimmed = lower.trim();
+  return HIDE_TAG_TAILS.filter((tail) => {
+    const candidate = tail.toLowerCase();
+    return candidate.startsWith(lower) && candidate !== trimmed;
+  }).map((tail) => ({
+    label: tail,
+    type: "keyword",
+    detail: t("completion.hideTail"),
+  }));
+}
+
 /** Vault file paths; empty when the app/vault does not expose a file list. */
 export function vaultFilePaths(app?: App): string[] {
   try {
@@ -1142,6 +1330,7 @@ function completionForQuery(
   symbols: PlantUmlSymbol[],
   app?: App,
   sourcePath = "",
+  customClasses: string[] = [],
 ): CompletionResult | null {
   const pos = context.pos;
   const wordValidFor = /^[\w-]*$/;
@@ -1275,6 +1464,70 @@ function completionForQuery(
         validFor: /^\{?$/,
       };
     }
+    case "styleClass": {
+      const prefix = query.prefix;
+      const typed = prefix.slice(1).toLowerCase();
+      const matches = customClasses.filter((name) =>
+        name.toLowerCase().includes(typed),
+      );
+      const options = matches.map((name) => customStyleClassCompletion(name));
+      const typedName = newStyleClassName(prefix);
+      if (
+        typedName !== null &&
+        !customClasses.some(
+          (name) => name.toLowerCase() === typedName.toLowerCase(),
+        )
+      ) {
+        // Let a name that is not defined yet still insert `.name { … }`.
+        options.push({
+          ...customStyleClassCompletion(typedName),
+          detail: t("completion.styleClassNew"),
+          boost: -1,
+        });
+      }
+      if (options.length === 0) return null;
+      return {
+        from: pos - prefix.length,
+        options,
+        // The "new style class" option is named after the text typed so far,
+        // so it must be re-queried on every keystroke. Without `validFor`,
+        // CodeMirror keeps the result pending and asks the source again,
+        // instead of filtering the stale short label out and closing the list.
+      };
+    }
+    case "stereotypeTag": {
+      const prefix = query.prefix;
+      const options = stereotypeTagCompletions(customClasses, prefix);
+      if (options.length === 0) return null;
+      return {
+        from: pos - prefix.length,
+        options,
+        // After the full `<<aaa>>` is applied the popup closes.
+        validFor: /^<<[\s\p{L}\p{N}_-]*$/u,
+      };
+    }
+    case "hideTarget": {
+      const prefix = query.prefix;
+      const options = prefix.trim().startsWith("<<")
+        ? stereotypeTagCompletions(customClasses, prefix)
+        : hideTargetCompletions(prefix);
+      if (options.length === 0) return null;
+      return {
+        from: pos - prefix.length,
+        options,
+        validFor: /^[\w@ -]*$/,
+      };
+    }
+    case "hideTail": {
+      const prefix = query.prefix;
+      const options = hideTailCompletions(prefix);
+      if (options.length === 0) return null;
+      return {
+        from: pos - prefix.length,
+        options,
+        validFor: /^[\w-]*$/,
+      };
+    }
     case "styleValue": {
       const prefix = query.prefix;
       const values = query.values ?? [];
@@ -1343,6 +1596,7 @@ export function completePlantUml(
   symbols: PlantUmlSymbol[] = [],
   app?: App,
   sourcePath = "",
+  getCustomStyleClasses?: (code: string, sourcePath: string) => string[],
 ): CompletionResult | null {
   // A filterable floating menu (chained flows) already owns the popup.
   if (isFilterSessionActive()) return null;
@@ -1369,6 +1623,10 @@ export function completePlantUml(
 
   const query = resolveCompletionQuery(before, blockCtx);
   if (query && query.category !== "divider") {
+    const code = doc.toString();
+    const customClasses = getCustomStyleClasses
+      ? getCustomStyleClasses(code, sourcePath)
+      : extractCustomStyleClasses(code);
     const result = completionForQuery(
       query,
       context,
@@ -1376,6 +1634,7 @@ export function completePlantUml(
       symbols,
       app,
       sourcePath,
+      customClasses,
     );
     if (result || query.category !== "member") return result;
     // Member position without matching members: fall back to general words.
@@ -1399,6 +1658,12 @@ export function completePlantUml(
 
   const atLineStart = before.trim() === "";
   const isDirectiveWord = word.text.startsWith("!");
+  // A lone `<` may still grow into a `<<tag>>` stereotype query; invalidating
+  // the generic result there forces CodeMirror to re-query instead of filtering
+  // the stale arrow candidates and hiding the tag popup.
+  const generalValidFor = (text: string): boolean =>
+    !text.includes("<<") &&
+    /^[@!]?[\p{L}\p{N}_<>|.*#+^{}~=-]*$/u.test(text);
 
   if (isDirectiveWord) {
     return {
@@ -1419,7 +1684,7 @@ export function completePlantUml(
   return {
     from: word.from,
     options,
-    validFor: /^[@!]?[\p{L}\p{N}_<>|.*#+^{}~=-]*$/u,
+    validFor: generalValidFor,
   };
 }
 
@@ -1428,6 +1693,7 @@ export function createPlantUmlCompletionSource(
   getSymbols: () => PlantUmlSymbol[],
   app?: App,
   getSourcePath?: () => string,
+  getCustomStyleClasses?: (code: string, sourcePath: string) => string[],
 ) {
   return (context: CompletionContext): CompletionResult | null =>
     completePlantUml(
@@ -1435,6 +1701,7 @@ export function createPlantUmlCompletionSource(
       getSymbols(),
       app,
       getSourcePath ? getSourcePath() : "",
+      getCustomStyleClasses,
     );
 }
 

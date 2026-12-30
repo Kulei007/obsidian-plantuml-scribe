@@ -117,6 +117,11 @@ const EN = {
   "completion.skinparamKey": "Skinparam key",
   "completion.skinparamValue": "Skinparam value",
   "completion.styleBlock": "Style block { }",
+  "completion.styleClassDetail": "Custom style class",
+  "completion.styleClassNew": "New style class",
+  "completion.stereotypeTag": "Custom style tag",
+  "completion.hideTarget": "hide/show target",
+  "completion.hideTail": "hide/show option",
   "completion.themeDetail": "PlantUML theme",
   "completion.pragmaValue": "Pragma value",
   "completion.includeStdlib": "Standard library (not enabled)",
@@ -145,6 +150,8 @@ const EN = {
   "diagnostics.multiStart": "Another @start appears before the previous diagram was closed.",
   "diagnostics.emptyDiagram": "This diagram is empty.",
   "diagnostics.includeMissing": 'Could not find included file "{path}".',
+  "diagnostics.styleTagUnsupported":
+    '"{element}" does not support the custom style tag "{tag}".',
   "diagnostics.stdlibDisabled":
     "Only the C4 standard library (downloaded on demand) is available; <{name}> is not supported in this version.",
   "diagnostics.engineFailed": "PlantUML engine error: {message}",
@@ -321,6 +328,11 @@ const ZH_CN: Record<MessageKey, string> = {
   "completion.skinparamKey": "skinparam 参数",
   "completion.skinparamValue": "skinparam 取值",
   "completion.styleBlock": "样式块 { }",
+  "completion.styleClassDetail": "自定义样式类",
+  "completion.styleClassNew": "新建样式类",
+  "completion.stereotypeTag": "自定义样式标签",
+  "completion.hideTarget": "隐藏/显示目标",
+  "completion.hideTail": "隐藏/显示选项",
   "completion.themeDetail": "PlantUML 主题",
   "completion.pragmaValue": "pragma 取值",
   "completion.includeStdlib": "标准库（当前未启用）",
@@ -349,6 +361,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "diagnostics.multiStart": "上一个图尚未闭合又出现了 @start。",
   "diagnostics.emptyDiagram": "图为空。",
   "diagnostics.includeMissing": "找不到被包含的文件「{path}」。",
+  "diagnostics.styleTagUnsupported":
+    "「{element}」不支持自定义样式标签「{tag}」。",
   "diagnostics.stdlibDisabled":
     "当前版本仅支持按需下载 C4 标准库，未启用 <{name}>。",
   "diagnostics.engineFailed": "PlantUML 引擎错误：{message}",

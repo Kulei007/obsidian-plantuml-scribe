@@ -34,6 +34,11 @@ function issueMessage(issue: StaticIssue): string {
       return t("diagnostics.includeMissing", { path: issue.detail ?? "" });
     case "stdlib-disabled":
       return t("diagnostics.stdlibDisabled", { name: issue.detail ?? "" });
+    case "style-tag-unsupported":
+      return t("diagnostics.styleTagUnsupported", {
+        tag: issue.tag ?? issue.detail ?? "",
+        element: issue.element ?? "",
+      });
     default:
       return "";
   }

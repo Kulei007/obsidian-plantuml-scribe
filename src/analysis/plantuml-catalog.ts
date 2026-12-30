@@ -1130,6 +1130,7 @@ export const STYLE_VALUES: Record<string, string[]> = {
   FontName: FONT_NAME_VALUES,
   Padding: PADDING_VALUES,
   Margin: PADDING_VALUES,
+  ShowStereotype: ["true", "false"],
 };
 
 const STYLE_KEYWORD_LC = new Set(STYLE_KEYWORDS.map((key) => key.toLowerCase()));

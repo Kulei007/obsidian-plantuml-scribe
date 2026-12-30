@@ -111,6 +111,8 @@ function buildMasterRe(styleMode: boolean): RegExp {
   if (styleMode) {
     parts.push(
       `(?<styleTag><\\/?style\\b[^>]*>)`,
+      // User-defined style classes (`.aaa { ... }`) inside <style> blocks.
+      `(?<styleClass>\\.[\\p{L}_][\\p{L}\\p{N}_-]*)`,
       `(?<styleKeyword>(?<![\\w-])(?:${STYLE_KEYWORD_PATTERN})(?![\\w-]))`,
       `(?<styleValue>(?<![\\w-])(?:${STYLE_VALUE_PATTERN})(?![\\w-]))`,
     );
@@ -119,7 +121,7 @@ function buildMasterRe(styleMode: boolean): RegExp {
     `(?<keyword>(?<![\\w-])(?:${KEYWORD_PATTERN})(?![\\w-]))`,
     `(?<number>\\b\\d+(?:\\.\\d+)?\\b)`,
   );
-  return new RegExp(parts.join("|"), "gi");
+  return new RegExp(parts.join("|"), "giu");
 }
 
 const MASTER_RE = buildMasterRe(false);
@@ -203,6 +205,7 @@ function tokenTypeOf(groups: Record<string, string | undefined>): TokenType | nu
   if (groups.divider !== undefined) return "divider";
   if (groups.arrow !== undefined) return "arrow";
   if (groups.styleTag !== undefined) return "keyword";
+  if (groups.styleClass !== undefined) return "keyword";
   if (groups.styleKeyword !== undefined) return "keyword";
   if (groups.styleValue !== undefined) return "value";
   if (groups.keyword !== undefined) return "keyword";

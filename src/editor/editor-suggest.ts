@@ -72,6 +72,8 @@ import {
   templateLabel,
 } from "../i18n";
 import {
+  HIDE_TAG_TAILS,
+  HIDE_TARGETS,
   localIncludeCandidates,
   localThemeDirCandidates,
   rankCandidates,
@@ -79,6 +81,7 @@ import {
   type CompletionQuery,
 } from "./completion-core";
 import { openColorMenu } from "./color-menu";
+import { extractCustomStyleClasses } from "../analysis/style-tags";
 import type PlantUmlScribePlugin from "../main";
 
 export interface PlantUmlSuggestion {
@@ -178,6 +181,24 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     // Skip label/string areas where word completion is noise.
     if ((codeBefore.match(/"/g) ?? []).length % 2 === 1) return null;
 
+    const query = resolveCompletionQuery(codeBefore, blockCtx);
+
+    // Stereotype tags (`<<aaa`) look like the `<<` arrow characters to the
+    // arrow matcher, so they must be claimed before arrow filtering.
+    if (
+      query &&
+      (query.category === "stereotypeTag" ||
+        query.category === "hideTarget" ||
+        query.category === "hideTail" ||
+        query.category === "styleClass")
+    ) {
+      return {
+        start: { line: cursor.line, ch: cursor.ch - query.prefix.length },
+        end: cursor,
+        query: query.prefix,
+      };
+    }
+
     // Typing arrow characters (`->`, `-->`, `<--`, `..>`, `o->`, …) filters
     // the arrow candidates instead of closing the popup.
     const arrowToken = matchTrailingArrowToken(codeBefore);
@@ -191,7 +212,6 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
 
     // Contextual completion (skinparam key/value, theme/include paths,
     // members, targets after arrows, …) resolved by the shared core.
-    const query = resolveCompletionQuery(codeBefore, blockCtx);
     if (query) {
       return {
         start: { line: cursor.line, ch: cursor.ch - query.prefix.length },
@@ -259,6 +279,32 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     return resolveCompletionQuery(before, blockCtx);
   }
 
+  /**
+   * Completion query for the text up to the suggestion's `end` (the cursor).
+   * Contexts whose prefix includes punctuation (`.aaa` style classes and
+   * `<<aaa>>` stereotype tags) only resolve when that punctuation is present.
+   */
+  private queryAtEnd(context: EditorSuggestContext): CompletionQuery | null {
+    const fence = this.findEnclosingFence(
+      context.editor,
+      context.file,
+      context.end.line,
+    );
+    if (!fence) return null;
+    const before = this.codeBeforeAt(
+      context.editor,
+      fence,
+      context.end.line,
+      context.end.ch,
+    );
+    const blockCtx = this.blockContextAt(
+      context.editor,
+      fence,
+      context.end.line,
+    );
+    return resolveCompletionQuery(before, blockCtx);
+  }
+
   /** Symbols of every PlantUML fence in the note plus local `!include` files. */
   private allSymbols(editor: Editor, file: TFile | null): PlantUmlSymbol[] {
     const fences = this.getFences(editor, file);
@@ -284,6 +330,43 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     const symbols = this.plugin.symbolsForSource(combined, sourcePath);
     this.symbolCache = { key, symbols };
     return symbols;
+  }
+
+  /**
+   * Custom style classes (`.aaa`) from every PlantUML fence in the note and
+   * from locally included files.
+   */
+  private customStyleClasses(editor: Editor, file: TFile | null): string[] {
+    const fences = this.getFences(editor, file);
+    if (fences.length === 0) return [];
+    const parts: string[] = [];
+    for (const fence of fences) {
+      const code: string[] = [];
+      for (let i = fence.contentStartLine; i <= fence.contentEndLine; i++) {
+        code.push(stripQuotePrefix(editor.getLine(i) ?? "", fence.quoteDepth).rest);
+      }
+      parts.push(code.join("\n"));
+    }
+    const combined = parts.join("\n");
+    return this.plugin.customStyleClassesForSource
+      ? this.plugin.customStyleClassesForSource(combined, file?.path ?? "")
+      : extractCustomStyleClasses(combined);
+  }
+
+  private stereotypeSuggestions(
+    context: EditorSuggestContext,
+    typed: string,
+  ): PlantUmlSuggestion[] {
+    const names = this.customStyleClasses(context.editor, context.file);
+    const candidates: PlantUmlSuggestion[] = names.map((name, index) => ({
+      label: `<<${name}>>`,
+      detail: t("completion.stereotypeTag"),
+      apply: `<<${name}>>`,
+      matchText: `<<${name}>>`.toLowerCase(),
+      priority: 0,
+      order: index,
+    }));
+    return rankCandidates(candidates, typed.trim(), this.limit);
   }
 
   /** Floating-menu item list → ranked EditorSuggest candidates. */
@@ -418,6 +501,67 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
           typedPrefix,
           this.limit,
         );
+      case "styleClass": {
+        const names = this.customStyleClasses(context.editor, context.file);
+        const candidates: PlantUmlSuggestion[] = names.map((name, index) => ({
+          label: `.${name}`,
+          detail: t("completion.styleClassDetail"),
+          matchText: `.${name}`.toLowerCase(),
+          priority: 0,
+          order: index,
+        }));
+        const typedClass = /^\.([\p{L}\p{N}_-]+)$/u.exec(typedPrefix);
+        const typedName = typedClass ? typedClass[1] : null;
+        if (
+          typedName !== null &&
+          !names.some((name) => name.toLowerCase() === typedName.toLowerCase())
+        ) {
+          // A brand-new class name still completes to a closed `.name { … }` block.
+          candidates.push({
+            label: `.${typedName}`,
+            detail: t("completion.styleClassNew"),
+            matchText: `.${typedName}`.toLowerCase(),
+            priority: 1,
+            order: names.length,
+          });
+        }
+        return rankCandidates(candidates, typedPrefix, this.limit);
+      }
+      case "stereotypeTag":
+        return this.stereotypeSuggestions(context, typedPrefix);
+      case "hideTarget": {
+        if (typedPrefix.trim().startsWith("<<")) {
+          return this.stereotypeSuggestions(context, typedPrefix);
+        }
+        const candidates: PlantUmlSuggestion[] = HIDE_TARGETS.map(
+          (target, index) => ({
+            label: target,
+            detail: t("completion.hideTarget"),
+            matchText: target.toLowerCase(),
+            priority: 0,
+            order: index,
+          }),
+        );
+        const lower = typedPrefix.trim().toLowerCase();
+        return rankCandidates(candidates, typedPrefix, this.limit).filter(
+          (candidate) => candidate.label.toLowerCase() !== lower,
+        );
+      }
+      case "hideTail": {
+        const candidates: PlantUmlSuggestion[] = HIDE_TAG_TAILS.map(
+          (tail, index) => ({
+            label: tail,
+            detail: t("completion.hideTail"),
+            matchText: tail.toLowerCase(),
+            priority: 0,
+            order: index,
+          }),
+        );
+        const lower = typedPrefix.trim().toLowerCase();
+        return rankCandidates(candidates, typedPrefix, this.limit).filter(
+          (candidate) => candidate.label.toLowerCase() !== lower,
+        );
+      }
       case "styleKeyword": {
         const fence = this.findEnclosingFence(
           context.editor,
@@ -553,6 +697,20 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
         ];
       }
       return [];
+    }
+
+    // Typed prefixes that include punctuation must be inspected with the
+    // punctuation present; `queryAt` starts at `context.start` and would see
+    // only the blank text before `.` or `<<`.
+    const endQuery = this.queryAtEnd(context);
+    if (
+      endQuery &&
+      (endQuery.category === "styleClass" ||
+        endQuery.category === "stereotypeTag" ||
+        endQuery.category === "hideTarget" ||
+        endQuery.category === "hideTail")
+    ) {
+      return this.suggestionsForQuery(endQuery, context.query, context);
     }
 
     if (isArrowQuery(context.query)) {
@@ -704,7 +862,7 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     const context = this.context;
     if (!context) return;
 
-    const query = this.queryAt(context);
+    const query = this.queryAtEnd(context);
     const category = query?.category ?? "general";
     const view = getLastFocusedView();
 
@@ -732,6 +890,32 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       return;
     }
 
+    // Custom style class selector (`.aaa`): insert an indented block with the
+    // caret on its inner line, matching `.puml`'s style selector completion.
+    if (query !== null && category === "styleClass") {
+      const lineText = context.editor.getLine(context.start.line) ?? "";
+      const fence = this.findEnclosingFence(
+        context.editor,
+        context.file,
+        context.start.line,
+      );
+      const quotePrefix = fence
+        ? stripQuotePrefix(lineText, fence.quoteDepth).prefix
+        : "";
+      const baseIndent = /^[ \t]*/.exec(lineText.slice(quotePrefix.length))?.[0] ?? "";
+      const innerIndent = `${baseIndent}  `;
+      const label = (value.apply ?? value.label).trim();
+      const head = `${label} {`;
+      const insert = `${head}\n${quotePrefix}${innerIndent}\n${quotePrefix}${baseIndent}}`;
+      context.editor.replaceRange(insert, context.start, context.end);
+      const caret = {
+        line: context.start.line + 1,
+        ch: quotePrefix.length + innerIndent.length,
+      };
+      context.editor.setSelection(caret, caret);
+      return;
+    }
+
     // Contextual candidates replace exactly the typed prefix.
     if (
       query !== null &&
@@ -740,6 +924,13 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     ) {
       const text = value.apply ?? value.label;
       context.editor.replaceRange(text, context.start, context.end);
+      if (text.length > 0) {
+        const caret = {
+          line: context.start.line,
+          ch: context.start.ch + text.length,
+        };
+        context.editor.setSelection(caret, caret);
+      }
 
       if (value.colorPicker) {
         if (!view) return;
@@ -904,7 +1095,10 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
           if (items.length === 1 && items[0].run && items[0].insert === "") {
             items[0].run(view!, pos);
           } else {
-            openFloatingMenu(view!, pos, items, { tabApplies: true });
+            openFloatingMenu(view!, pos, items, {
+              tabApplies: true,
+              filterable: true,
+            });
           }
         }
       }
