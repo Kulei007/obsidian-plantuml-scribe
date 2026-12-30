@@ -3,6 +3,7 @@ import type PlantUmlScribePlugin from "./main";
 import { DIAGRAM_TEMPLATES } from "./templates";
 import { DEFAULT_STDLIB_SOURCE_URL } from "./stdlib/data";
 import { t, templateLabel } from "./i18n";
+import type { CopyFormat } from "./utils/copy-format";
 
 /** Code / preview split width, stored as the editor's share of the pane. */
 export const DEFAULT_PUML_SPLIT_RATIO = 0.5;
@@ -34,6 +35,7 @@ export interface PlantUmlScribeSettings {
   enableVaultInclude: boolean;
   stdlibSourceUrl: string;
   pumlSplitRatio: number;
+  lastCopyFormat: CopyFormat;
   lastSeenVersion: string;
 }
 
@@ -48,6 +50,7 @@ export const DEFAULT_SETTINGS: PlantUmlScribeSettings = {
   enableVaultInclude: true,
   stdlibSourceUrl: DEFAULT_STDLIB_SOURCE_URL,
   pumlSplitRatio: DEFAULT_PUML_SPLIT_RATIO,
+  lastCopyFormat: "png",
   lastSeenVersion: "",
 };
 

@@ -47,6 +47,10 @@ import {
   exportDiagram,
 } from "../utils/diagram-export";
 import { injectSvg } from "../rendering/svg-dom";
+import {
+  createCopyControl,
+  type CopyControlHandle,
+} from "../rendering/copy-control";
 import { symbolKindLabel, t, templateLabel } from "../i18n";
 import type PlantUmlScribePlugin from "../main";
 import {
@@ -137,6 +141,7 @@ export class PumlView extends TextFileView {
   private diagramHeight = 0;
   private diagramSvgEl: SVGSVGElement | null = null;
   private lastSvg: string | null = null;
+  private copyControl: CopyControlHandle | null = null;
   private selectEl: HTMLSelectElement | null = null;
   private splitEl: HTMLElement | null = null;
   private splitDividerEl: HTMLElement | null = null;
@@ -241,6 +246,11 @@ export class PumlView extends TextFileView {
     });
     setIcon(downloadButton, "download");
     downloadButton.addEventListener("click", () => this.openExportModal());
+    this.copyControl = createCopyControl({
+      parent: downloadWrap,
+      variant: "preview",
+      getSvg: () => this.renderSvgForExport(),
+    });
 
     const controls = this.previewEl.createDiv({
       cls: "ps-preview-controls",
@@ -408,6 +418,8 @@ export class PumlView extends TextFileView {
   }
 
   async onClose(): Promise<void> {
+    this.copyControl?.destroy();
+    this.copyControl = null;
     if (this.previewTimer !== null) {
       window.clearTimeout(this.previewTimer);
       this.previewTimer = null;

@@ -66,6 +66,11 @@ import {
   PlantUmlScribeSettings,
 } from "./settings";
 import { t } from "./i18n";
+import {
+  hydrateCopyFormat,
+  normalizeCopyFormat,
+  subscribeCopyFormat,
+} from "./utils/copy-format";
 import { formatPlantUmlColor } from "./colors";
 import { PumlEmbed } from "./embeds/puml-embed";
 import {
@@ -155,6 +160,14 @@ export default class PlantUmlScribePlugin extends Plugin {
   async onload(): Promise<void> {
     this.unloading = false;
     await this.loadSettings();
+    hydrateCopyFormat(this.settings.lastCopyFormat);
+    this.register(
+      subscribeCopyFormat((format) => {
+        if (this.settings.lastCopyFormat === format) return;
+        this.settings.lastCopyFormat = format;
+        void this.saveSettings();
+      }),
+    );
     this.installFileLoader();
     this.stdlibManager = new StdlibManager({
       adapter: this.app.vault.adapter,
@@ -304,6 +317,9 @@ export default class PlantUmlScribePlugin extends Plugin {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data ?? {});
     this.settings.pumlSplitRatio = clampPumlSplitRatio(
       this.settings.pumlSplitRatio,
+    );
+    this.settings.lastCopyFormat = normalizeCopyFormat(
+      this.settings.lastCopyFormat,
     );
     if (!["left", "center", "right"].includes(this.settings.diagramAlignment)) {
       this.settings.diagramAlignment = "left";

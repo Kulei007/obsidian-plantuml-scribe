@@ -12,6 +12,10 @@ import { t } from "../i18n";
 import { ExportModal } from "../modals/export-modal";
 import { injectSvg } from "../rendering/svg-dom";
 import {
+  createCopyControl,
+  type CopyControlHandle,
+} from "../rendering/copy-control";
+import {
   defaultPathBesideFile,
   exportDiagram,
 } from "../utils/diagram-export";
@@ -37,6 +41,7 @@ class MarkdownBlockController {
   private diagramHeight = 0;
   private diagramSvgEl: SVGSVGElement | null = null;
   private renderedSvg: string | null = null;
+  private copyControl: CopyControlHandle | null = null;
   private readonly buttons: Array<{ mode: MarkdownBlockMode; el: HTMLButtonElement }>;
   private code: string;
   private fenceFrom: number;
@@ -130,6 +135,12 @@ class MarkdownBlockController {
       event.preventDefault();
       event.stopPropagation();
       this.openExportModal();
+    });
+    this.copyControl = createCopyControl({
+      parent: downloadWrap,
+      variant: "preview",
+      preserveTriggerFocus: true,
+      getSvg: () => this.renderedSvg,
     });
 
     const controls = this.panelEl.createDiv({
@@ -664,6 +675,8 @@ class MarkdownBlockController {
 
   destroy(): void {
     this.destroyed = true;
+    this.copyControl?.destroy();
+    this.copyControl = null;
     this.cancelTimer();
     this.renderToken++;
     if (this.positionFrame !== null) {

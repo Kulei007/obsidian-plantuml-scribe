@@ -300,12 +300,38 @@
   top: 8px;
   left: 8px;
   z-index: 5;
-}
-
-.ps-preview-download button {
-  padding: 2px 6px;
   display: flex;
   align-items: center;
+  gap: 6px;
+}
+
+.ps-preview-download > button {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  box-sizing: border-box;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-primary);
+  box-shadow: none;
+  color: var(--text-muted);
+  opacity: 0.9;
+  cursor: pointer;
+}
+
+.ps-preview-download > button:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.ps-preview-download > button svg {
+  width: 14px;
+  height: 14px;
 }
 
 .ps-preview-controls {
@@ -1750,6 +1776,281 @@ body.ps-fs-lock .notice-container {
 
 @media (prefers-reduced-motion: reduce) {
   .ps-updates-spinner {
+    animation: none;
+  }
+}
+
+/* Copy-as-PNG/SVG control (preview, markdown block preview, fullscreen). */
+.ps-copy-control {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  height: 24px;
+  box-sizing: border-box;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-primary);
+  color: var(--text-muted);
+  opacity: 0.9;
+  overflow: hidden;
+}
+
+.ps-copy-control > button.ps-copy-main,
+.ps-copy-control > button.ps-copy-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  background-color: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.ps-copy-control > button.ps-copy-main {
+  width: 29px;
+}
+
+.ps-copy-control > button.ps-copy-toggle {
+  width: 18px;
+  border-left: 1px solid var(--background-modifier-border);
+}
+
+.ps-copy-control > button.ps-copy-main:hover,
+.ps-copy-control > button.ps-copy-toggle:hover {
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+  color: var(--text-normal);
+}
+
+.ps-copy-control > button.ps-copy-main:focus-visible,
+.ps-copy-control > button.ps-copy-toggle:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.ps-copy-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+}
+
+.ps-copy-icon svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.ps-copy-toggle svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+}
+
+.ps-copy-control[data-state="copying"] .ps-copy-icon svg {
+  animation: ps-copy-spin 0.8s linear infinite;
+}
+
+.ps-copy-control[data-state="success"] {
+  color: var(--color-green, #2da44e);
+  border-color: var(--color-green, #2da44e);
+  opacity: 1;
+}
+
+.ps-copy-control > button.ps-copy-main:disabled,
+.ps-copy-control > button.ps-copy-toggle:disabled {
+  background: transparent;
+  box-shadow: none;
+  opacity: 1;
+  cursor: default;
+}
+
+@keyframes ps-copy-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ps-copy-control.is-fullscreen {
+  height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  background: rgba(18, 18, 22, 0.62);
+  -webkit-backdrop-filter: blur(12px) saturate(1.3);
+  backdrop-filter: blur(12px) saturate(1.3);
+  color: #fff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  opacity: 1;
+  transition:
+    background 0.15s ease,
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.ps-copy-control.is-fullscreen > button.ps-copy-main {
+  width: 48px;
+}
+
+.ps-copy-control.is-fullscreen > button.ps-copy-toggle {
+  width: 22px;
+  border-left-color: rgba(255, 255, 255, 0.18);
+}
+
+.ps-copy-control.is-fullscreen .ps-copy-icon,
+.ps-copy-control.is-fullscreen .ps-copy-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ps-copy-control.is-fullscreen .ps-copy-toggle svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ps-copy-control.is-fullscreen > button.ps-copy-main:hover,
+.ps-copy-control.is-fullscreen > button.ps-copy-toggle:hover {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+  color: #fff;
+}
+
+.ps-copy-control.is-fullscreen > button.ps-copy-main:active,
+.ps-copy-control.is-fullscreen > button.ps-copy-toggle:active {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.ps-copy-control.is-fullscreen > button.ps-copy-main:focus-visible,
+.ps-copy-control.is-fullscreen > button.ps-copy-toggle:focus-visible {
+  outline: 2px solid #8b7cf6;
+  outline-offset: -2px;
+}
+
+.ps-copy-control.is-fullscreen[data-state="success"] {
+  color: #8fe3a5;
+  border-color: rgba(143, 227, 165, 0.6);
+}
+
+.ps-copy-menu {
+  position: fixed;
+  z-index: 10000;
+  box-sizing: border-box;
+  width: 252px;
+  padding: 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  font-size: 13px;
+}
+
+.ps-copy-menu[hidden] {
+  display: none;
+}
+
+.ps-copy-menu-title {
+  padding: 4px 8px 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.ps-copy-menu button.ps-copy-item {
+  appearance: none;
+  -webkit-appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ps-copy-menu button.ps-copy-item:hover,
+.ps-copy-menu button.ps-copy-item.is-active {
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+}
+
+.ps-copy-menu button.ps-copy-item:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.ps-copy-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ps-copy-item-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ps-copy-item-desc {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.ps-copy-item-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--text-accent);
+  opacity: 0;
+}
+
+.ps-copy-item-check svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.ps-copy-item[aria-checked="true"] .ps-copy-item-check {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-copy-control[data-state="copying"] .ps-copy-icon svg {
     animation: none;
   }
 }
