@@ -27,18 +27,23 @@ export interface ColorLiteral {
 
 const COLOR_RE =
   /(?<![0-9A-Za-z_#])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-fA-F])/g;
+// Group/partition headers, refs and return messages take their color directly
+// after the keyword (`alt#DAE8FC`, `ref#E1D5E7`, `return#FF0000`), which
+// COLOR_RE intentionally skips as an identifier tail.
+const KEYWORD_COLOR_RE =
+  /^[ \t]*(?:alt|opt|loop|par|par2|break|critical|group|partition|ref|return)[ \t]*(#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))(?![0-9a-fA-F])/gim;
 
 /** Finds hex color literals (`#RGB`, `#RRGGBB`, `#RRGGBBAA`) in one line. */
 export function findColorLiterals(text: string): ColorLiteral[] {
   const results: ColorLiteral[] = [];
-  COLOR_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = COLOR_RE.exec(text)) !== null) {
-    const raw = match[0];
+  const seen = new Set<number>();
+  const pushLiteral = (index: number, raw: string): void => {
+    if (seen.has(index)) return;
     const parsed = parseHexLiteral(raw);
-    if (!parsed) continue;
+    if (!parsed) return;
+    seen.add(index);
     results.push({
-      index: match.index,
+      index,
       length: raw.length,
       text: raw,
       hex: parsed.hex,
@@ -46,8 +51,19 @@ export function findColorLiterals(text: string): ColorLiteral[] {
       eightDigit: parsed.eightDigit,
       fill: raw,
     });
+  };
+  COLOR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = COLOR_RE.exec(text)) !== null) {
+    const raw = match[0];
+    pushLiteral(match.index, raw);
   }
-  return results;
+  KEYWORD_COLOR_RE.lastIndex = 0;
+  while ((match = KEYWORD_COLOR_RE.exec(text)) !== null) {
+    const raw = match[1];
+    pushLiteral(match.index + match[0].length - raw.length, raw);
+  }
+  return results.sort((a, b) => a.index - b.index);
 }
 
 class ColorSwatchWidget extends WidgetType {
