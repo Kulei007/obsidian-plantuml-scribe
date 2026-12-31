@@ -250,10 +250,16 @@ export function classifyPlantUml(code: string): PlantUmlKind {
   if (/^\s*(start|stop)\s*$/m.test(body)) add("activity", 3);
   if (/^\s*:[^;\n]+;\s*$/m.test(body)) add("activity", 3);
   if (
-    /^\s*(switch|case|endswitch|repeat|backward|swimlane|partition|goto|label|detach|kill)\b/m.test(body) ||
+    /^\s*(switch|case|endswitch|repeat|backward|swimlane|partition|package|rectangle|card|goto|label|detach|kill)\b/m.test(body) ||
     /^\s*\|[^|\n]+\|\s*$/m.test(body)
   ) {
     add("activity", 2);
+  }
+  // Activity group headers always open a brace block (`group/partition/
+  // package/rectangle/card Name {`); this also breaks the sequence `group`
+  // tie in favor of activity diagrams.
+  if (/^\s*(?:group|partition|package|rectangle|card)\b[^\n{]*\{\s*$/m.test(body)) {
+    add("activity", 3);
   }
   if (/^\s*(if|while)\s*\(.*\)\s*(then|is)\b/m.test(body)) add("activity", 2);
   if (/^\s*(fork|split)\s*$/m.test(body)) add("activity", 2);

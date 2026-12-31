@@ -27,6 +27,7 @@ export type CompletionCategory =
   | "stereotypeTag"
   | "hideTarget"
   | "hideTail"
+  | "activityArrow"
   | "skinparamKey"
   | "skinparamValue"
   | "skinparamBlockKey"
@@ -233,6 +234,16 @@ export function resolveCompletionQuery(
   }
   if ((match = /^\s*skinparam\s+([\w-]*)$/.exec(before)) !== null) {
     return { category: "skinparamKey", prefix: match[1] };
+  }
+
+  // Activity diagram styled arrow, e.g. `-[dashed` / `-[#green,` /
+  // `-[#green,dashed]`. The prefix keeps the leading `-[` so adapters replace
+  // the whole in-progress arrow.
+  const activityArrow =
+    /(?:^|\s)(-\[[^\]\n]*)$/.exec(before) ??
+    /(?:^|\s)(-\[[^\]\n]*\]-?)$/.exec(before);
+  if (activityArrow) {
+    return { category: "activityArrow", prefix: activityArrow[1] };
   }
 
   // A custom style tag being typed on drawing code: `note "Hi" as N <<war`.

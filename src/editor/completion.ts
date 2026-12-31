@@ -79,6 +79,10 @@ import {
   type CompletionQuery,
 } from "./completion-core";
 import { extractCustomStyleClasses } from "../analysis/style-tags";
+import {
+  ACTIVITY_ARROW_OPTIONS,
+  activityArrowCandidates,
+} from "./activity-syntax";
 
 const KIND_TO_COMPLETION: Record<SymbolKind, string> = {
   participant: "variable",
@@ -123,7 +127,8 @@ const KIND_TO_COMPLETION: Record<SymbolKind, string> = {
 
 type NamedCompletion = Completion & { name?: string };
 
-export function notePositionItems(): FloatingMenuItem[] {
+export function notePositionItems(kind?: string): FloatingMenuItem[] {
+  if (kind === "activity") return activityNotePositionItems();
   const detail = t("completion.notePosition");
   const multiName = t("completion.noteMultiLine");
   const single = (label: string, snippet: string): FloatingMenuItem => ({
@@ -150,6 +155,57 @@ export function notePositionItems(): FloatingMenuItem[] {
     multi("top of", "top of ${1:A}\n  ${2:text}\nend note"),
     single("bottom of", "bottom of ${1:A}: ${2:text}"),
     multi("bottom of", "bottom of ${1:A}\n  ${2:text}\nend note"),
+  ];
+}
+
+/** Activity-diagram note positions: `note left: text` / multi-line blocks. */
+export function activityNotePositionItems(): FloatingMenuItem[] {
+  const detail = t("completion.notePosition");
+  const multiName = t("completion.noteMultiLine");
+  const single = (label: string, snippet: string): FloatingMenuItem => ({
+    label,
+    insert: label,
+    detail,
+    snippet,
+  });
+  const multi = (label: string, snippet: string): FloatingMenuItem => ({
+    label,
+    insert: label,
+    name: multiName,
+    detail,
+    snippet,
+  });
+  return [
+    single("left:", "left: ${1:text}"),
+    multi("left:", "left\n  ${1:text}\nend note"),
+    single("right:", "right: ${1:text}"),
+    multi("right:", "right\n  ${1:text}\nend note"),
+  ];
+}
+
+/**
+ * Positions after the `floating note` keyword. The keyword is inserted without
+ * a trailing space, so `left:`/`right:` insert their own leading space.
+ */
+export function floatingNotePositionItems(): FloatingMenuItem[] {
+  const detail = t("completion.notePosition");
+  const multiName = t("completion.noteMultiLine");
+  const single = (
+    label: string,
+    insert: string,
+    snippet: string,
+  ): FloatingMenuItem => ({ label, insert, detail, snippet });
+  const multi = (
+    label: string,
+    insert: string,
+    snippet: string,
+  ): FloatingMenuItem => ({ label, insert, name: multiName, detail, snippet });
+  return [
+    single(": text", ": ", ": ${1:text}"),
+    single("left:", " left:", " left: ${1:text}"),
+    multi("left:", " left:", " left\n  ${1:text}\nend note"),
+    single("right:", " right:", " right: ${1:text}"),
+    multi("right:", " right:", " right\n  ${1:text}\nend note"),
   ];
 }
 
@@ -433,8 +489,17 @@ function insertTextAndOpen(
 }
 
 /** Inserts `note ` at the cursor and offers the placement candidates. */
-export function insertNoteMenu(view: EditorView, pos: number): void {
-  insertTextAndOpen(view, pos, "note ", notePositionItems());
+export function insertNoteMenu(
+  view: EditorView,
+  pos: number,
+  kind?: string,
+): void {
+  insertTextAndOpen(view, pos, "note ", notePositionItems(kind));
+}
+
+/** Inserts `floating note` and offers activity-style placement candidates. */
+export function insertFloatingNoteMenu(view: EditorView, pos: number): void {
+  insertTextAndOpen(view, pos, "floating note", floatingNotePositionItems());
 }
 
 /** Inserts `ref ` at the cursor and offers the placement candidates. */
@@ -474,7 +539,9 @@ function keywordMenuItem(
   };
   switch (keyword) {
     case "note":
-      return { ...base, run: (view, pos) => insertNoteMenu(view, pos) };
+      return { ...base, run: (view, pos) => insertNoteMenu(view, pos, kind) };
+    case "floating note":
+      return { ...base, run: (view, pos) => insertFloatingNoteMenu(view, pos) };
     case "ref":
       return { ...base, run: (view, pos) => insertRefMenu(view, pos) };
     case "skinparam":
@@ -744,6 +811,12 @@ function floatingQueryItems(
       return filterFloatingItems(hideTargetItems(), typed);
     case "hideTail":
       return filterFloatingItems(hideTailItems(), typed);
+    case "activityArrow":
+      return activityArrowCandidates(typed).map((label) => ({
+        label,
+        insert: label,
+        detail: t("completion.activityArrow"),
+      }));
     case "styleValue":
       return filterFloatingItems(styleValueItems(query.key ?? "", app), typed);
     case "styleKeyword":
@@ -841,9 +914,19 @@ export function getFloatingCompletion(
   );
   if (kind === "sequence") items.push(dividerMenuItem());
   DIRECTIVES.forEach((directive) => items.push(directiveMenuItem(directive, app)));
-  ARROWS.forEach((arrow) => {
-    items.push({ label: arrow, insert: arrow, detail: arrowDetail(arrow) });
-  });
+  if (kind === "activity") {
+    ACTIVITY_ARROW_OPTIONS.forEach((arrow) => {
+      items.push({
+        label: arrow,
+        insert: arrow,
+        detail: t("completion.activityArrow"),
+      });
+    });
+  } else {
+    ARROWS.forEach((arrow) => {
+      items.push({ label: arrow, insert: arrow, detail: arrowDetail(arrow) });
+    });
+  }
 
   // Templates go last so a quick Enter accept picks a word, not a template.
   if (atLineStart) {
@@ -890,6 +973,7 @@ export function floatingCodeItems(
 function specialCompletionOption(
   keyword: string,
   app?: App,
+  kind?: string,
 ): Completion | null {
   const detail = keywordDetail(keyword);
   const applyWith = (
@@ -914,7 +998,9 @@ function specialCompletionOption(
 
   switch (keyword) {
     case "note":
-      return applyWith("note ", notePositionItems);
+      return applyWith("note ", () => notePositionItems(kind));
+    case "floating note":
+      return applyWith("floating note", floatingNotePositionItems);
     case "ref":
       return applyWith("ref ", refPositionItems);
     case "skinparam":
@@ -933,7 +1019,7 @@ function specialCompletionOption(
 function keywordOptions(app: App | undefined, kind: string): Completion[] {
   return keywordsForKind(kind).flatMap((keyword) => {
     if (SPECIAL_KEYWORDS.has(keyword)) {
-      const option = specialCompletionOption(keyword, app);
+      const option = specialCompletionOption(keyword, app, kind);
       return option ? [option] : [];
     }
     const base: Completion = {
@@ -962,7 +1048,14 @@ function directiveOptions(app?: App): Completion[] {
   });
 }
 
-function arrowOptions(): Completion[] {
+function arrowOptions(kind = ""): Completion[] {
+  if (kind === "activity") {
+    return ACTIVITY_ARROW_OPTIONS.map((label) => ({
+      label,
+      type: "operator",
+      detail: t("completion.activityArrow"),
+    }));
+  }
   return ARROWS.map((label) => ({
     label,
     type: "operator",
@@ -1581,6 +1674,18 @@ function completionForQuery(
         validFor: /^[\p{L}\p{N}_.$-]*$/u,
       };
     }
+    case "activityArrow": {
+      const options = activityArrowCandidates(query.prefix).map((label) => ({
+        label,
+        type: "operator",
+        detail: t("completion.activityArrow"),
+        apply: label,
+      }));
+      if (options.length === 0) return null;
+      // No `validFor`: candidates are regenerated for each span prefix so
+      // `-[` → `-[d` → `-[dashed` → `-[#green,` never filters a stale list.
+      return { from: pos - query.prefix.length, options };
+    }
     default:
       return null;
   }
@@ -1676,7 +1781,7 @@ export function completePlantUml(
   const options = [
     ...keywordOptions(app, kind),
     ...(kind === "sequence" ? [dividerCompletion()] : []),
-    ...arrowOptions(),
+    ...arrowOptions(kind),
     ...symbolOptions(symbols),
     ...(atLineStart ? templateOptions() : []),
   ];

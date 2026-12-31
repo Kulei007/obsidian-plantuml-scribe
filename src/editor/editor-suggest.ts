@@ -33,6 +33,7 @@ import {
   stripQuotePrefix,
 } from "./puml-fence";
 import {
+  floatingNotePositionItems,
   notePositionItems,
   pragmaItems,
   pragmaValueItems,
@@ -80,6 +81,7 @@ import {
   resolveCompletionQuery,
   type CompletionQuery,
 } from "./completion-core";
+import { activityArrowCandidates } from "./activity-syntax";
 import { openColorMenu } from "./color-menu";
 import { extractCustomStyleClasses } from "../analysis/style-tags";
 import type PlantUmlScribePlugin from "../main";
@@ -190,11 +192,23 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       (query.category === "stereotypeTag" ||
         query.category === "hideTarget" ||
         query.category === "hideTail" ||
-        query.category === "styleClass")
+        query.category === "styleClass" ||
+        query.category === "activityArrow")
     ) {
+      // Obsidian auto-closes `[` with `]` in Markdown editors. When the
+      // cursor sits just before that auto-inserted bracket (`-[d|]`), accept
+      // the arrow candidate over it so no stray `]` is left behind.
+      let end = cursor;
+      if (
+        query.category === "activityArrow" &&
+        !query.prefix.includes("]") &&
+        (editor.getLine(cursor.line) ?? "").charAt(cursor.ch) === "]"
+      ) {
+        end = { line: cursor.line, ch: cursor.ch + 1 };
+      }
       return {
         start: { line: cursor.line, ch: cursor.ch - query.prefix.length },
-        end: cursor,
+        end,
         query: query.prefix,
       };
     }
@@ -672,6 +686,18 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
         });
         return rankCandidates(candidates, typedPrefix, this.limit);
       }
+      case "activityArrow": {
+        const candidates: PlantUmlSuggestion[] =
+          activityArrowCandidates(typedPrefix).map((label, index) => ({
+            label,
+            detail: t("completion.activityArrow"),
+            apply: label,
+            matchText: label.toLowerCase(),
+            priority: 0,
+            order: index,
+          }));
+        return rankCandidates(candidates, typedPrefix, this.limit);
+      }
       default:
         return [];
     }
@@ -708,7 +734,8 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
       (endQuery.category === "styleClass" ||
         endQuery.category === "stereotypeTag" ||
         endQuery.category === "hideTarget" ||
-        endQuery.category === "hideTail")
+        endQuery.category === "hideTail" ||
+        endQuery.category === "activityArrow")
     ) {
       return this.suggestionsForQuery(endQuery, context.query, context);
     }
@@ -1106,9 +1133,24 @@ export class PlantUmlEditorSuggest extends EditorSuggest<PlantUmlSuggestion> {
     }
 
     if (value.label === "note") {
+      const kind = this.getFenceKind(
+        context.editor,
+        context.file,
+        context.start.line,
+      );
       const pos = caretAfter("note ");
       if (pos !== null) {
-        openFloatingMenu(view!, pos, notePositionItems(), {
+        openFloatingMenu(view!, pos, notePositionItems(kind), {
+          tabApplies: true,
+          filterable: true,
+        });
+      }
+      return;
+    }
+    if (value.label === "floating note") {
+      const pos = caretAfter("floating note");
+      if (pos !== null) {
+        openFloatingMenu(view!, pos, floatingNotePositionItems(), {
           tabApplies: true,
           filterable: true,
         });

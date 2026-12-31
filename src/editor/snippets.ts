@@ -59,8 +59,14 @@ export function keywordSnippet(
   kind?: string,
 ): string | undefined {
   if (kind === "activity") {
-    if (keyword === "group") {
-      return "group ${1:Title} {\n  ${2::Action;}\n}";
+    if (
+      keyword === "group" ||
+      keyword === "partition" ||
+      keyword === "package" ||
+      keyword === "rectangle" ||
+      keyword === "card"
+    ) {
+      return `${keyword} \${1:Title} {\n  \${2::Action;}\n}`;
     }
     if (keyword === "then") return "then (${1:yes})\n";
     if (keyword === "else") return "else (${1:no})\n";
