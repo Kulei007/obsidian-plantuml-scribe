@@ -20,36 +20,13 @@ async function writeSvgToClipboard(svg: string): Promise<void> {
   const htmlBlob = new Blob([buildSvgClipboardHtml(svg)], {
     type: "text/html",
   });
-  let png: ArrayBuffer | null = null;
-  try {
-    // Raster fallback keeps document editors that do not understand SVG
-    // images from falling back to raw markup.
-    png = await svgToPng(svg, 2, false, {
-      decodeFailed: t("export.decodeFailed"),
-      canvasUnavailable: t("export.canvasUnavailable"),
-      pngEncodeFailed: t("export.pngEncodeFailed"),
-    });
-  } catch {
-    png = null;
-  }
-
-  const payloads: Array<Record<string, Blob>> = [];
-  const complete: Record<string, Blob> = {
-    "image/svg+xml": svgBlob,
-    "text/html": htmlBlob,
-  };
-  if (png) {
-    complete["image/png"] = new Blob([new Uint8Array(png)], {
-      type: "image/png",
-    });
-  }
-  payloads.push(complete);
-  if (png) {
-    payloads.push({
-      "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }),
-    });
-  }
-  payloads.push({ "text/html": htmlBlob });
+  // Keep SVG as an image: adding image/png makes Obsidian paste a PNG
+  // attachment instead of an SVG one.
+  const payloads: Array<Record<string, Blob>> = [
+    { "image/svg+xml": svgBlob, "text/html": htmlBlob },
+    { "image/svg+xml": svgBlob },
+    { "text/html": htmlBlob },
+  ];
 
   for (const types of payloads) {
     try {
