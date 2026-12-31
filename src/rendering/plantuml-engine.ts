@@ -2,6 +2,7 @@ import * as Viz from "@plantuml/core/viz-global.js";
 import "@plantuml/core/themes.js";
 import { renderToString } from "@plantuml/core";
 import { parseErrorSvg } from "./error-svg";
+import { normalizeSvgTransparentColors } from "./svg-dom";
 
 export type PlantUmlFailureKind = "diagram-error" | "engine-error" | "timeout" | "stale";
 
@@ -145,7 +146,11 @@ export class PlantUmlEngine {
               line: error.line,
             });
           } else {
-            finish({ ok: true, svg, dark: next.dark });
+            finish({
+              ok: true,
+              svg: normalizeSvgTransparentColors(svg),
+              dark: next.dark,
+            });
           }
         },
         (message) => {

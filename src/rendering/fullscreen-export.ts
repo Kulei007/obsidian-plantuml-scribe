@@ -1,6 +1,7 @@
 import { App, TFile } from "obsidian";
 import { ExportModal } from "../modals/export-modal";
 import { defaultPathBesideFile, exportDiagram } from "../utils/diagram-export";
+import { normalizeSvgTransparentColors } from "./svg-dom";
 
 /**
  * Serializes a rendered diagram SVG at its base size for export (standalone
@@ -35,7 +36,9 @@ export function serializeSvgForExport(svg: SVGSVGElement): string {
   clone.style.removeProperty("max-height");
   clone.style.width = `${width}px`;
   clone.style.height = `${height}px`;
-  return new XMLSerializer().serializeToString(clone);
+  return normalizeSvgTransparentColors(
+    new XMLSerializer().serializeToString(clone),
+  );
 }
 
 /**

@@ -34,6 +34,61 @@ export function injectSvg(container: HTMLElement, svg: string): SVGSVGElement | 
   return element;
 }
 
+const TRANSPARENT_COLOR_ATTRIBUTES = new Set([
+  "fill",
+  "stroke",
+  "stop-color",
+  "flood-color",
+  "lighting-color",
+]);
+
+function isFullyTransparentHex(value: string): boolean {
+  return /^#[0-9a-f]{6}00$/i.test(value.trim());
+}
+
+function normalizeTransparentStyle(style: string): string {
+  return style.replace(
+    /((?:fill|stroke|stop-color|flood-color|lighting-color)\s*:\s*)#[0-9a-f]{6}00\b/gi,
+    "$1none",
+  );
+}
+
+/**
+ * Rewrites fully transparent 8-digit hex colors (`#RRGGBB00`) as `none`.
+ *
+ * PlantUML uses `fill="#00000000"` / `stroke="#00000000"` for transparent hit
+ * areas. Some SVG consumers (PDF converters, editors, older renderers) parse
+ * that as opaque black, turning subtle lifelines and reference boxes into
+ * black bars. `none` is understood everywhere and has the same meaning.
+ */
+export function normalizeSvgTransparentColors(svgMarkup: string): string {
+  if (!/00/i.test(svgMarkup) || !svgMarkup.includes("#")) return svgMarkup;
+  const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+  const root = parsed.documentElement;
+  if (!root || root.nodeName.toLowerCase() === "parsererror") return svgMarkup;
+
+  let changed = false;
+  for (const element of [root, ...Array.from(root.querySelectorAll("*"))]) {
+    for (const attr of Array.from(element.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name === "style") {
+        const normalized = normalizeTransparentStyle(attr.value);
+        if (normalized !== attr.value) {
+          element.setAttribute(attr.name, normalized);
+          changed = true;
+        }
+      } else if (
+        TRANSPARENT_COLOR_ATTRIBUTES.has(name) &&
+        isFullyTransparentHex(attr.value)
+      ) {
+        element.setAttribute(attr.name, "none");
+        changed = true;
+      }
+    }
+  }
+  return changed ? new XMLSerializer().serializeToString(root) : svgMarkup;
+}
+
 /** SVG intrinsic size: width/height attributes, falling back to the viewBox. */
 export function svgDimensions(svg: string): { width: number; height: number } | null {
   const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
@@ -64,10 +119,11 @@ function dimensionsOf(root: Element): { width: number; height: number } | null {
 
 /** Adds a white backdrop rect so SVG exports are not transparent. */
 export function withOpaqueBackground(svgMarkup: string): string {
-  const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+  const compatibleMarkup = normalizeSvgTransparentColors(svgMarkup);
+  const parsed = new DOMParser().parseFromString(compatibleMarkup, "image/svg+xml");
   const root = parsed.documentElement as unknown as SVGSVGElement;
   if (!root || root.nodeName.toLowerCase() === "parsererror") {
-    return svgMarkup;
+    return compatibleMarkup;
   }
   const viewBox = (root.getAttribute("viewBox") ?? "")
     .split(/[\s,]+/)
@@ -99,7 +155,10 @@ export async function svgToPng(
   transparent: boolean,
   messages: { decodeFailed: string; canvasUnavailable: string; pngEncodeFailed: string },
 ): Promise<ArrayBuffer> {
-  const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
+  const parsed = new DOMParser().parseFromString(
+    normalizeSvgTransparentColors(svg),
+    "image/svg+xml",
+  );
   const svgEl = parsed.documentElement as unknown as SVGSVGElement;
   const size = dimensionsOf(svgEl) ?? { width: 800, height: 600 };
   const { width, height } = size;
